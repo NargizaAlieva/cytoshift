@@ -1,0 +1,14 @@
+torch
+torchvision
+timm>=1.0
+numpy
+pandas
+scikit-learn
+scikit-image
+opencv-python-headless
+matplotlib
+seaborn
+tqdm
+pyyaml
+grad-cam
+gradio
