@@ -61,10 +61,13 @@ def check_sipakmed(root: Path) -> list[dict]:
         imgs = _images(d)
         cells = [p for p in imgs if "cropped" in _norm(str(p.parent))]
         clusters = [p for p in imgs if "cropped" not in _norm(str(p.parent))]
-        nuc = [p for p in d.rglob("*") if p.is_file() and p.suffix.lower() == ".dat" and "nuc" in p.name.lower()]
+        # Контуры ядер есть дважды: в координатах исходного снимка (рядом со снимком)
+        # и в координатах вырезанной клетки (в CROPPED). Нам нужны вторые.
+        nuc = [p for p in d.rglob("*") if p.is_file() and p.suffix.lower() == ".dat"
+               and "nuc" in p.name.lower() and "cropped" in _norm(str(p.parent))]
         rows.append(_row("SIPaKMeD", f"{cls}: клетки (CROPPED)", n_cells, len(cells)))
         rows.append(_row("SIPaKMeD", f"{cls}: исходные снимки", n_imgs, len(clusters)))
-        rows.append(_row("SIPaKMeD", f"{cls}: контуры ядер *nuc*.dat", n_cells, len(nuc)))
+        rows.append(_row("SIPaKMeD", f"{cls}: контуры ядер в CROPPED", n_cells, len(nuc)))
     return rows
 
 
