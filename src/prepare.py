@@ -12,7 +12,7 @@ from skimage import color, draw, filters, measure
 
 from .check_data import IMG_EXT, _norm, cric_label
 
-TARGET_NUC_PX = 16
+TARGET_NUC_PX = 24
 CROP_PX = 96
 CRIC_EST_WIN = 48
 
@@ -92,15 +92,51 @@ def contour_mask(pts: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
     return mask
 
 
-def index_sipakmed(root: str | Path) -> pd.DataFrame:
+def _poly_area(pts: np.ndarray) -> float:
+    x, y = pts[:, 0], pts[:, 1]
+    return float(abs(np.dot(x, np.roll(y, 1)) - np.dot(y, np.roll(x, 1))) / 2)
+
+
+def match_contour(crop_pts: np.ndarray, candidates: list[np.ndarray], tol_px: float = 1.5,
+                  tol_area: float = 0.03):
+    c0 = crop_pts.mean(axis=0)
+    a0 = _poly_area(crop_pts)
+    best, best_err = None, np.inf
+    for pts in candidates:
+        c1 = pts.mean(axis=0)
+        if len(pts) == len(crop_pts):
+            err = np.abs((pts - c1) - (crop_pts - c0)).max()
+            if err <= tol_px and err < best_err:
+                best, best_err = c1 - c0, err
+    if best is not None:
+        return best
+
+    close = [p for p in candidates if a0 > 0 and abs(_poly_area(p) - a0) / a0 <= tol_area]
+    if len(close) == 1:
+        return close[0].mean(axis=0) - c0
+    return None
+
+
+def index_sipakmed(root: str | Path, use_clusters: bool = True) -> pd.DataFrame:
     root = Path(root)
-    rows, no_contour = [], 0
+    rows, no_contour, from_cell = [], 0, 0
     for key, (cls, label, sub) in SIPAKMED_CLASSES.items():
         dirs = [d for d in root.iterdir() if d.is_dir() and key in _norm(d.name) and not _junk(d)]
         if not dirs:
             raise FileNotFoundError(f"SIPaKMeD: нет папки класса «{key}» в {root}")
-        files = [p for p in dirs[0].rglob("*")
-                 if p.is_file() and "cropped" in _norm(str(p.parent)) and not _junk(p)]
+        all_files = [p for p in dirs[0].rglob("*") if p.is_file() and not _junk(p)]
+        files = [p for p in all_files if "cropped" in _norm(str(p.parent))]
+
+        cl_files = [p for p in all_files if "cropped" not in _norm(str(p.parent))]
+        cl_img = {p.stem.lower(): p for p in cl_files if p.suffix.lower() in IMG_EXT}
+        cl_nuc: dict[str, list[np.ndarray]] = {}
+        if use_clusters:
+            for p in cl_files:
+                m = re.match(r"^(\d+)", p.stem)
+                if p.suffix.lower() == ".dat" and "nuc" in p.stem.lower() and m:
+                    pts = read_contour(p)
+                    if pts is not None:
+                        cl_nuc.setdefault(m.group(1), []).append(pts)
         nuc: dict[str, list[Path]] = {}
         for p in files:
             if p.suffix.lower() == ".dat" and "nuc" in p.stem.lower():
@@ -112,21 +148,36 @@ def index_sipakmed(root: str | Path) -> pd.DataFrame:
             with Image.open(p) as im:
                 w, h = im.size
             mask = np.zeros((h, w), dtype=bool)
+            contours = []
             for dat in nuc.get(p.stem.lower(), []):
                 pts = read_contour(dat)
                 if pts is not None:
+                    contours.append(pts)
                     mask |= contour_mask(pts, (h, w))
             cx, cy, diam = mask_stats(mask)
-            source = "mask"
+            source, img_path, crop_from = "mask", p, "cell"
             if np.isnan(cx):
                 no_contour += 1
                 cx, cy, source = w / 2, h / 2, "center"
+            elif use_clusters and len(contours) == 1 and cluster.lower() in cl_img:
+                shift = match_contour(contours[0], cl_nuc.get(cluster, []))
+                if shift is not None:
+                    big = cl_img[cluster.lower()]
+                    with Image.open(big) as im:
+                        bw, bh = im.size
+                    x, y = cx + shift[0], cy + shift[1]
+                    if 0 <= x < bw and 0 <= y < bh:
+                        cx, cy, img_path, crop_from = x, y, big, "cluster"
+            from_cell += crop_from == "cell"
             rows.append(dict(
                 dataset="sipakmed", source_image=f"{cls}/{cluster}", cell_id=p.stem,
-                abs_path=str(p), label_orig=cls, label=label, subgroup=sub,
-                nuc_x=cx, nuc_y=cy, nuc_diam_mask=diam, nuc_source=source))
+                abs_path=str(img_path), label_orig=cls, label=label, subgroup=sub,
+                nuc_x=cx, nuc_y=cy, nuc_diam_mask=diam, nuc_source=source, crop_from=crop_from))
     if no_contour:
         print(f"SIPaKMeD: у {no_contour} клеток не найден контур ядра — взят центр снимка")
+    if use_clusters:
+        print(f"SIPaKMeD: {len(rows) - from_cell} клеток вырезаются из снимков-кластеров, "
+              f"{from_cell} — из CROPPED (кластер не сопоставлен)")
     return pd.DataFrame(rows)
 
 
@@ -228,6 +279,7 @@ def build_index(data_root: str | Path, herlev_nuc_color=None) -> pd.DataFrame:
         index_cric(data_root / "cric"),
     ], ignore_index=True)
     df["country"] = df["dataset"].map(COUNTRY)
+    df["crop_from"] = df["crop_from"].fillna(df["dataset"].map({"herlev": "cell", "cric": "image"}))
     df["ascus"] = df["label_orig"].eq("ASC-US")
     df["uid"] = (df["dataset"] + "__" + df["label_orig"] + "__" + df["cell_id"]).str.replace(
         r"[^\w.-]+", "_", regex=True)
@@ -319,7 +371,12 @@ def resize(rgb: np.ndarray, scale: float) -> np.ndarray:
     return np.asarray(Image.fromarray(rgb).resize(size, Image.Resampling.LANCZOS))
 
 
-def crop_square(rgb: np.ndarray, cx: float, cy: float, size: int, pad_mode: str = "symmetric"):
+def border_color(rgb: np.ndarray) -> np.ndarray:
+    edge = np.concatenate([rgb[0], rgb[-1], rgb[:, 0], rgb[:, -1]])
+    return np.median(edge, axis=0).astype(rgb.dtype)
+
+
+def crop_square(rgb: np.ndarray, cx: float, cy: float, size: int, pad_mode: str = "background"):
     h, w = rgb.shape[:2]
     x0, y0 = int(round(cx)) - size // 2, int(round(cy)) - size // 2
     x1, y1 = x0 + size, y0 + size
@@ -327,12 +384,17 @@ def crop_square(rgb: np.ndarray, cx: float, cy: float, size: int, pad_mode: str 
     pad_frac = 1 - patch.shape[0] * patch.shape[1] / (size * size)
     pads = ((max(0, -y0), max(0, y1 - h)), (max(0, -x0), max(0, x1 - w)), (0, 0))
     if any(p for pair in pads for p in pair):
-        patch = np.pad(patch, pads, mode=pad_mode)
+        if pad_mode == "background":
+            bg = border_color(rgb)
+            patch = np.stack([np.pad(patch[..., c], pads[:2], constant_values=bg[c])
+                              for c in range(patch.shape[2])], axis=-1)
+        else:
+            patch = np.pad(patch, pads, mode=pad_mode)
     return patch, float(pad_frac)
 
 
 def crop_all(df: pd.DataFrame, scales: dict, data_root: str | Path, out_dir: str | Path,
-             size: int = CROP_PX, pad_mode: str = "symmetric", progress=None) -> pd.DataFrame:
+             size: int = CROP_PX, pad_mode: str = "background", progress=None) -> pd.DataFrame:
     data_root, out_dir = Path(data_root), Path(out_dir)
     df = df.copy()
     crop_path, pad_frac = {}, {}
@@ -356,7 +418,7 @@ def crop_all(df: pd.DataFrame, scales: dict, data_root: str | Path, out_dir: str
 
 CSV_COLUMNS = ["uid", "dataset", "country", "source_image", "cell_id", "label_orig", "label",
                "subgroup", "ascus", "image_path", "nuc_x", "nuc_y", "nuc_diam_mask", "nuc_source",
-               "scale", "nuc_diam_scaled", "crop_path", "pad_frac"]
+               "crop_from", "scale", "nuc_diam_scaled", "crop_path", "pad_frac"]
 
 
 def save_grid(df: pd.DataFrame, out_dir: str | Path, path: str | Path, n: int = 50, seed: int = 0,
