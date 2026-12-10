@@ -31,24 +31,26 @@
 | CRIC Cervix | Бразилия, обычный ПАП | 400 снимков, 11 534 клетки, Bethesda | обучение + тест | Rezende et al., Sci Data 2021; [figshare 10.6084/m9.figshare.c.4960286](https://figshare.com/collections/CRIC_Cervix_Cell_Classification/4960286) (1 набор с разметкой + 400 снимков, скачивается через API v2) | CC BY 4.0 | <дата> |
 | Mendeley LBC | Индия, жидкостная цитология | 962 снимка (в статье 963, но один «файл» — `Results.csv`), 460 пациенток, 4 класса: NILM 612, LSIL 113, HSIL 163, SCC 74 | **только тест** | Hussain et al., Data in Brief 2020; [Mendeley Data 10.17632/zddtpgzv63.4](https://data.mendeley.com/datasets/zddtpgzv63/4) (Download All, 2,06 ГБ, только через браузер) | CC BY 4.0 | <дата> |
 
-Ожидаемая структура на Drive:
+Структура на Drive (хранятся только архивы — так данные помещаются в бесплатные 15 ГБ):
 
 ```
 MyDrive/CytoShift/
 ├── data/
-│   ├── sipakmed/      # папки im_Superficial-Intermediate, im_Parabasal, ... с подпапками CROPPED
-│   ├── herlev/        # 7 папок классов, изображения + маски *-d.bmp
-│   ├── cric/          # снимки .png + classifications.json
-│   └── mendeley_lbc/  # папки NILM, LSIL, HSIL, SCC
+│   ├── sipakmed/      # 5 архивов im_<Класс>.7z + Description_of_Features.pdf
+│   ├── herlev/        # smear2005.zip
+│   ├── cric/          # images/*.png + classifications.json / .csv (без архива)
+│   └── mendeley_lbc/  # zddtpgzv63-4.zip
 ├── processed/         # вырезанные клетки, cells.csv, splits.csv (день 2–3)
 └── checkpoints/       # веса моделей
 ```
+
+В начале каждой сессии Colab `src/stage.py` распаковывает архивы на локальный диск `/content/data` (около 100 ГБ, быстрее Drive); после перезапуска среды распаковка просто повторяется. Распакованные копии на Drive не нужны.
 
 Проверка скачанных данных: ноутбук `notebooks/01_setup_and_data_check.ipynb`.
 
 ## Структура репозитория
 
-Готовы `src/check_data.py`, `src/prepare.py` и ноутбуки дней 1–2; остальные файлы появятся в указанные дни.
+Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py` и ноутбуки дней 1–2; остальные файлы появятся в указанные дни.
 
 ```
 CytoShift/
@@ -56,6 +58,7 @@ CytoShift/
 ├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_train, 04_eval, ...
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
+│   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
 │   ├── prepare.py     # вырезка клеток, единый CSV (день 2)
 │   ├── split.py       # разбиение по исходным снимкам (день 3)
 │   ├── train.py       # обучение (дни 4, 6, 9)
