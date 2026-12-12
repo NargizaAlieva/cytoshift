@@ -88,6 +88,16 @@ def paired_difference(a: pd.DataFrame, b: pd.DataFrame, n_boot: int = 2000) -> d
     return _difference(a, b, n_boot)
 
 
+def mean_difference(pairs: list[tuple[pd.DataFrame, pd.DataFrame]], n_boot: int = 2000) -> dict:
+    point = [(binary_metrics(a["label"], a["logit"]), binary_metrics(b["label"], b["logit"])) for a, b in pairs]
+    boot = [(_boot(a, n_boot), _boot(b, n_boot)) for a, b in pairs]
+    row = {}
+    for m in METRICS:
+        lo, hi = interval(np.mean([a[m] - b[m] for a, b in boot], axis=0))
+        row |= {m: float(np.mean([a[m] - b[m] for a, b in point])), f"{m}_lo": lo, f"{m}_hi": hi}
+    return row
+
+
 def unpaired_difference(a: pd.DataFrame, b: pd.DataFrame, n_boot: int = 2000) -> dict:
     assert a["dataset"].iloc[0] != b["dataset"].iloc[0], "нужны разные наборы"
     return _difference(a, b, n_boot)

@@ -50,12 +50,12 @@ MyDrive/CytoShift/
 
 ## Структура репозитория
 
-Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/evaluate.py` (метрики и bootstrap; калибровка и направление — дни 8–9) и ноутбуки дней 1–5; остальные файлы появятся в указанные дни.
+Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/evaluate.py` (метрики и bootstrap; калибровка и направление — дни 8–9) и ноутбуки дней 1–6; остальные файлы появятся в указанные дни.
 
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, ...
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, ...
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
@@ -83,7 +83,7 @@ CytoShift/
 - [x] День 2. Одинаковая вырезка клеток, `cells.csv`
 - [x] День 3. Разбиение по снимкам, анализ данных, проверка «угадывания набора»
 - [x] День 4. EfficientNet-B0 × 3 (SIPaKMeD, CRIC, SIPaKMeD + CRIC)
-- [ ] День 5. Матрица переноса (RQ1)
+- [x] День 5. Матрица переноса (RQ1)
 - [ ] День 6. ResNet-50, цветовые аугментации (RQ4)
 - [ ] День 7. Запас, черновик «Данные и методы», встреча с преподавателем
 - [ ] День 8. Калибровка (RQ2)

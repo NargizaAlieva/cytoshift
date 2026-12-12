@@ -23,8 +23,10 @@ RUNS = {
 }
 
 
-def load_config(path: str | Path, **overrides) -> dict:
+def load_config(path: str | Path, *extra: str | Path, **overrides) -> dict:
     cfg = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    for p in extra:
+        cfg |= yaml.safe_load(Path(p).read_text(encoding="utf-8"))
     unknown = set(overrides) - set(cfg)
     if unknown:
         raise KeyError(f"нет таких параметров в {path}: {sorted(unknown)}")
@@ -61,21 +63,58 @@ def random_geometry(x: torch.Tensor, max_scale: float) -> torch.Tensor:
     return F.grid_sample(x, grid, mode="bilinear", padding_mode="reflection", align_corners=False)
 
 
+def random_color(x: torch.Tensor, prob: float, stain: float, brightness: float, contrast: float,
+                 saturation: float, hue: float) -> torch.Tensor:
+    n, dev = len(x), x.device
+
+    def rand(limit, channels=1):
+        return (torch.rand(n, channels, 1, 1, device=dev) * 2 - 1) * limit
+
+    z = torch.exp(torch.log(x.clamp(min=1 / 255)) * (1 + rand(stain, 3)))
+    z = z * (1 + rand(brightness))
+    mean = z.mean(dim=(1, 2, 3), keepdim=True)
+    z = mean + (z - mean) * (1 + rand(contrast))
+
+    to_yiq = torch.tensor([[0.299, 0.587, 0.114], [0.596, -0.274, -0.322], [0.211, -0.523, 0.312]], device=dev)
+    y, i, q = torch.einsum("cd,ndhw->nchw", to_yiq, z).unsqueeze(2).unbind(1)
+    a, k = rand(hue) * 2 * math.pi, 1 + rand(saturation)
+    yiq = torch.cat([y, k * (i * torch.cos(a) - q * torch.sin(a)), k * (i * torch.sin(a) + q * torch.cos(a))], 1)
+    z = torch.einsum("cd,ndhw->nchw", torch.linalg.inv(to_yiq), yiq).clamp(0, 1)
+    return torch.where(torch.rand(n, 1, 1, 1, device=dev) < prob, z, x)
+
+
+def put_frame(im: torch.Tensor, top: int, bottom: int, left: int, right: int) -> torch.Tensor:
+    box = im[:, top:bottom, left:right]
+    edge = torch.cat([box[:, 0], box[:, -1], box[:, :, 0], box[:, :, -1]], dim=1)
+    out = edge.median(dim=1).values[:, None, None].expand_as(im).clone()
+    out[:, top:bottom, left:right] = box
+    return out
+
+
+def find_frame(im: torch.Tensor) -> tuple[int, int, int, int]:
+    def margin(lines):
+        same = (lines == lines[:, :1, :1]).all(dim=2).all(dim=0)
+        return int(same.int().cumprod(0).sum())
+
+    rows, cols = im, im.transpose(1, 2)
+    size = im.shape[-1]
+    return margin(rows), size - margin(rows.flip(1)), margin(cols), size - margin(cols.flip(1))
+
+
 def random_frame(x: torch.Tensor, prob: float, min_half: int) -> torch.Tensor:
     size = x.shape[-1]
     c = size // 2
     x = x.clone()
     for i in np.flatnonzero(torch.rand(len(x)).numpy() < prob):
         left, right, top, bottom = torch.randint(min_half, int(c * 1.25) + 1, (4,)).clamp(max=c).tolist()
-        box = x[i, :, c - top:c + bottom, c - left:c + right].clone()
-        edge = torch.cat([box[:, 0], box[:, -1], box[:, :, 0], box[:, :, -1]], dim=1)
-        x[i] = edge.median(dim=1).values[:, None, None]
-        x[i, :, c - top:c + bottom, c - left:c + right] = box
+        x[i] = put_frame(x[i], c - top, c + bottom, c - left, c + right)
     return x
 
 
 def augment(x: torch.Tensor, cfg: dict) -> torch.Tensor:
     x = random_geometry(x, cfg["max_scale"])
+    if cfg.get("color"):
+        x = random_color(x, **cfg["color"])
     return random_frame(x, cfg["frame_prob"], cfg["frame_min_half"])
 
 
