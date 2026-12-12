@@ -1,0 +1,16 @@
+model: efficientnet_b0
+pretrained: true
+img_size: 224
+drop_rate: 0.2
+
+epochs: 20
+batch_size: 64
+lr: 0.0003
+weight_decay: 0.01
+warmup_epochs: 1
+
+max_scale: 0.1
+frame_prob: 0.3
+frame_min_half: 20
+
+seed: 0
