@@ -182,30 +182,13 @@ def index_sipakmed(root: str | Path, use_clusters: bool = True) -> pd.DataFrame:
 
 
 # Herlev
+HERLEV_NUC_RGB = (0, 0, 255)
 
-def herlev_nucleus_mask(mask_rgb: np.ndarray, nuc_color=None, tol: int = 30) -> np.ndarray:
+
+def herlev_nucleus_mask(mask_rgb: np.ndarray, nuc_color=None, tol: int = 0) -> np.ndarray:
     rgb = mask_rgb.astype(int)
-    if nuc_color is not None:
-        return np.all(np.abs(rgb - np.asarray(nuc_color)) <= tol, axis=-1)
-    flat = rgb.reshape(-1, 3)
-    colors, inverse, counts = np.unique(flat, axis=0, return_inverse=True, return_counts=True)
-    inverse = inverse.reshape(rgb.shape[:2])
-    big = [i for i in np.argsort(-counts) if counts[i] >= 0.005 * flat.shape[0]][:6]
-    if len(big) < 2:
-        return np.zeros(rgb.shape[:2], dtype=bool)
-    border = np.concatenate([inverse[0], inverse[-1], inverse[:, 0], inverse[:, -1]])
-    bg = max(big, key=lambda i: int((border == i).sum()))
-    bg_mask = inverse == bg
-    best, best_contact = None, np.inf
-    for i in big:
-        if i == bg:
-            continue
-        region = inverse == i
-        ring = ndi.binary_dilation(region, iterations=2) & ~region
-        contact = (ring & bg_mask).sum() / max(ring.sum(), 1)
-        if contact < best_contact:
-            best, best_contact = i, contact
-    nucleus = inverse == best
+    color_ = HERLEV_NUC_RGB if nuc_color is None else nuc_color
+    nucleus = np.all(np.abs(rgb - np.asarray(color_)) <= tol, axis=-1)
     lab, n = ndi.label(nucleus)
     if n > 1:
         sizes = ndi.sum(nucleus, lab, index=range(1, n + 1))
