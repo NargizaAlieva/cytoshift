@@ -102,6 +102,8 @@ def analyse(image, point, run, diameter):
         return "<div class='verdict'>Загрузите снимок или выберите пример ниже.</div>", None, None, ""
     if not diameter or diameter < 4:
         raise gr.Error("Размер ядра должен быть не меньше 4 пикселей.")
+    if point is None and max(image.shape[:2]) * TARGET_NUC_PX / diameter > 2 * CROP_PX:
+        return "<div class='verdict'>На снимке много клеток. Нажмите на ядро той, которую нужно проверить.</div>", None, None, ""
     crop = make_crop(image, point, float(diameter))
     logits, picture = compute(run, crop)
     results = {r: describe(r, z) for r, z in logits.items()}
@@ -127,6 +129,7 @@ examples = json.loads((EXAMPLES / "examples.json").read_text(encoding="utf-8"))
 
 CSS = """
 #photo img {width: 100%; height: 100%; object-fit: contain}
+#cells .grid-wrap {max-height: none}
 .verdict {padding: 16px; border: 1px solid var(--border-color-primary); border-radius: 8px}
 .verdict .by {color: var(--body-text-color-subdued); font-size: 14px}
 .verdict .answer {font-size: 32px; font-weight: 600; line-height: 1.3}
@@ -148,9 +151,13 @@ INTRO = """
 
 HELP = """
 1. Загрузите снимок или выберите пример.
-2. Нажмите на ядро клетки. Без нажатия берётся центр снимка.
+2. Нажмите на ядро клетки. Если на снимке одна клетка по центру, нажимать не нужно.
+   Нажимайте только на ядра клеток эпителия: на эритроцитах и лейкоцитах ответ не имеет смысла.
 3. Укажите, сколько пикселей занимает ядро **обычной здоровой** клетки на этом снимке, а не той, которую проверяете.
-   Так модель узнаёт масштаб. Для примеров размер подставляется сам.
+   Так модель узнаёт масштаб. Для примеров размер подставляется сам, для исходных снимков CRIC он равен 25,
+   Herlev — 32, SIPaKMeD — 45.
+
+Лучше загружать PNG, TIFF или BMP. Сжатие JPEG и WebP может заметно изменить ответ модели.
 
 Не загружайте снимки с именем или другими данными пациентки.
 """
@@ -173,7 +180,7 @@ with gr.Blocks(title="CytoShift") as demo:
     point = gr.State(None)
     with gr.Row():
         with gr.Column():
-            image = gr.Image(label="Снимок: нажмите на ядро клетки", type="numpy", image_mode="RGB",
+            image = gr.Image(label="Снимок: нажмите на ядро клетки", type="numpy", image_mode="RGB", format="png",
                              sources=["upload", "clipboard"], height=360, elem_id="photo")
             run = gr.Radio(CHOICES, value="sipakmed", label="Модель обучена на")
             diameter = gr.Number(TARGET_NUC_PX, label="Диаметр ядра обычной здоровой клетки, пикселей", minimum=4)
@@ -186,7 +193,7 @@ with gr.Blocks(title="CytoShift") as demo:
                 cam = gr.Image(label="Что важно для ответа", interactive=False, buttons=[])
             table = gr.HTML()
     gallery = gr.Gallery([(str(EXAMPLES / e["file"]), e["title"]) for e in examples], label="Примеры из CRIC",
-                         columns=3, height=None, allow_preview=False, object_fit="contain", buttons=[])
+                         columns=3, height=None, elem_id="cells", allow_preview=False, object_fit="contain", buttons=[])
     gr.Markdown(ABOUT)
 
     result = [verdict, seen, cam, table]
