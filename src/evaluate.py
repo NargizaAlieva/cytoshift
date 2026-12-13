@@ -9,6 +9,7 @@ from sklearn.metrics import log_loss, roc_auc_score
 
 METRICS = ("auc", "sens", "spec")
 CALIB = ("ece", "brier", "nll", "shift")
+REFERRAL = ("err0", "err", "raurc", "miss0", "miss", "alarm0", "alarm")
 
 
 def sigmoid(z):
@@ -189,6 +190,93 @@ def predictive_values(sens, spec, prevalence: float):
     tn, fn = spec * (1 - prevalence), (1 - sens) * prevalence
     with np.errstate(invalid="ignore", divide="ignore"):
         return tp / (tp + fp), tn / (tn + fn)
+
+
+# направление цитологу: первыми уходят клетки с вероятностью, ближайшей к 0.5
+
+def ensemble_logit(logits) -> np.ndarray:
+    z = np.asarray(logits, dtype=float)
+    pos = np.logaddexp.reduce(-np.logaddexp(0, -z), axis=0)
+    neg = np.logaddexp.reduce(-np.logaddexp(0, z), axis=0)
+    return pos - neg
+
+
+def confidence(logit, split: bool = False) -> np.ndarray:
+    z = np.asarray(logit, dtype=float)
+    conf = np.abs(z)
+    if not split:
+        return conf
+    s = pd.Series(conf)
+    return s.groupby(z >= 0).rank(method="first", pct=True).to_numpy()
+
+
+def referral_metrics(y, logit, w: np.ndarray, rate: float = 0.2, split: bool = False) -> dict[str, np.ndarray]:
+    y, z = np.asarray(y).astype(int), np.asarray(logit, dtype=float)
+    order = np.argsort(-confidence(z, split), kind="stable")
+    y, pred, w = y[order], (z[order] >= 0).astype(int), w[:, order].astype(np.float64)
+    total, kept = w.sum(1), np.cumsum(w, axis=1)
+    last = (kept >= (1 - rate) * total[:, None] - 1e-9).argmax(1)
+    rows = np.arange(len(w))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        risk = np.cumsum(w * (pred != y), axis=1) / kept
+        err0 = risk[:, -1]
+        fn, fp = np.cumsum(w * ((y == 1) & (pred == 0)), axis=1), np.cumsum(w * ((y == 0) & (pred == 1)), axis=1)
+        pos, neg = w @ (y == 1), w @ (y == 0)
+        return dict(
+            err0=err0,
+            err=risk[rows, last],
+            raurc=(w * np.nan_to_num(risk)).sum(1) / total / err0,
+            miss0=fn[:, -1] / pos,
+            miss=fn[rows, last] / pos,
+            alarm0=fp[:, -1] / neg,
+            alarm=fp[rows, last] / neg,
+        )
+
+
+def referral_mean(a: list[tuple], b: list[tuple] | None = None, n_boot: int = 2000, rate: float = 0.2) -> dict:
+    def collect(items):
+        out = []
+        for g, col, split in items:
+            seed = zlib.crc32(str(g["dataset"].iloc[0]).encode())
+            out.append([referral_metrics(g["label"], g[col], w, rate, split)
+                        for w in (np.ones((1, len(g))), boot_weights(g["source_image"], n_boot, seed))])
+        return [{m: np.mean([o[k][m] for o in out], axis=0) for m in REFERRAL} for k in (0, 1)]
+
+    point, boot = collect(a)
+    if b is not None:
+        other_point, other_boot = collect(b)
+        point, boot = ({m: x[m] - o[m] for m in REFERRAL} for x, o in ((point, other_point), (boot, other_boot)))
+    row = {}
+    for m in REFERRAL:
+        lo, hi = interval(boot[m])
+        row |= {m: float(point[m][0]), f"{m}_lo": lo, f"{m}_hi": hi}
+    return row
+
+
+def referral_curve(y, logit, rates, split: bool = False) -> np.ndarray:
+    w = np.ones((1, len(np.asarray(y))))
+    return np.array([referral_metrics(y, logit, w, r, split)["err"][0] for r in rates])
+
+
+def local_calibration_size(g: pd.DataFrame, col: str, sizes, repeats: int = 100, seed: int = 0) -> pd.DataFrame:
+    y, z = g["label"].to_numpy(), g[col].to_numpy(dtype=float)
+    codes, names = pd.factorize(g["source_image"], sort=True)
+    rng, rows = np.random.default_rng(seed), []
+    for r in range(repeats):
+        half = (rng.permutation(len(names)) < len(names) // 2)[codes]
+        pool, held = rng.permutation(np.flatnonzero(half)), np.flatnonzero(~half)
+        w = np.ones((1, len(held)))
+        for n in sizes:
+            zz = z[held]
+            if n > 0:
+                pick = pool[:n]
+                if len(pick) < n or len(set(y[pick])) < 2:
+                    continue
+                a, b = fit_platt(y[pick], z[pick])
+                zz = a * zz + b
+            rows.append(dict(repeat=r, n=n, ece=calib_metrics(y[held], zz, w)["ece"][0],
+                             err=float(((zz >= 0) != (y[held] == 1)).mean())))
+    return pd.DataFrame(rows)
 
 
 def with_ci(table: pd.DataFrame, signed: bool = False, metrics: tuple = METRICS) -> pd.DataFrame:

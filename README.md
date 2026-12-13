@@ -50,12 +50,12 @@ MyDrive/CytoShift/
 
 ## Структура репозитория
 
-Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/evaluate.py` (метрики, bootstrap, калибровка; направление — день 9) и ноутбуки дней 1–8; остальные файлы появятся в указанные дни.
+Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/evaluate.py` (метрики, bootstrap, калибровка, направление) и ноутбуки дней 1–9; остальные файлы появятся в указанные дни.
 
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, ...
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, ...
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
@@ -86,7 +86,7 @@ CytoShift/
 - [x] День 5. Матрица переноса (RQ1)
 - [x] День 6. ResNet-50, цветовые аугментации (RQ4)
 - [ ] День 7. Повторные запуски (seed 1, 2), черновик «Данные и методы», встреча с преподавателем
-- [ ] День 8. Калибровка (RQ2)
+- [x] День 8. Калибровка (RQ2)
 - [ ] День 9. Ансамбль, направление цитологу (RQ3, RQ4)
 - [ ] День 10. Grad-CAM, разбор ошибок
 - [ ] День 11. Mendeley LBC (RQ5)
