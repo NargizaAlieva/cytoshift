@@ -50,12 +50,12 @@ MyDrive/CytoShift/
 
 ## Структура репозитория
 
-Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/evaluate.py` (метрики и bootstrap; калибровка и направление — дни 8–9) и ноутбуки дней 1–7; остальные файлы появятся в указанные дни.
+Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/evaluate.py` (метрики, bootstrap, калибровка; направление — день 9) и ноутбуки дней 1–8; остальные файлы появятся в указанные дни.
 
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, ...
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, ...
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab

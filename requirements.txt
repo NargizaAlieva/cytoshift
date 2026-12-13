@@ -2,6 +2,7 @@ torch
 torchvision
 timm>=1.0
 numpy
+scipy
 pandas
 scikit-learn
 scikit-image
