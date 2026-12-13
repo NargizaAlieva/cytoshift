@@ -50,12 +50,12 @@ MyDrive/CytoShift/
 
 ## Структура репозитория
 
-Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/evaluate.py` (метрики, bootstrap, калибровка, направление) и ноутбуки дней 1–9; остальные файлы появятся в указанные дни.
+Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/explain.py`, `src/evaluate.py` (метрики, bootstrap, калибровка, направление) и ноутбуки дней 1–10 и 12, демо `app.py`; остальные файлы появятся в указанные дни.
 
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, ...
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 12_demo, ...
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
@@ -64,9 +64,11 @@ CytoShift/
 │   ├── eda.py         # анализ данных, «угадывание набора» (день 3)
 │   ├── train.py       # обучение (дни 4, 6, 9)
 │   ├── evaluate.py    # метрики, bootstrap, калибровка, направление (дни 5, 8, 9)
+│   ├── explain.py     # Grad-CAM, проверка «ядро или фон» (день 10)
 │   └── lbc.py         # оценка Mendeley LBC на уровне снимка (день 11)
 ├── results/      # таблицы CSV и рисунки
 ├── app.py        # демо на Gradio (день 12)
+├── demo/         # README и зависимости для Hugging Face Spaces
 └── requirements.txt
 ```
 
@@ -87,7 +89,7 @@ CytoShift/
 - [x] День 6. ResNet-50, цветовые аугментации (RQ4)
 - [ ] День 7. Повторные запуски (seed 1, 2), черновик «Данные и методы», встреча с преподавателем
 - [x] День 8. Калибровка (RQ2)
-- [ ] День 9. Ансамбль, направление цитологу (RQ3, RQ4)
+- [x] День 9. Ансамбль, направление цитологу (RQ3, RQ4)
 - [ ] День 10. Grad-CAM, разбор ошибок
 - [ ] День 11. Mendeley LBC (RQ5)
 - [ ] День 12. Демо на Gradio / Hugging Face Spaces

@@ -11,5 +11,4 @@ matplotlib
 seaborn
 tqdm
 pyyaml
-grad-cam
 gradio
