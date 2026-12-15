@@ -57,7 +57,7 @@ MyDrive/CytoShift/
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 11_lbc, 12_demo
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 11_lbc, 11b_lbc_nuclei, 12_demo
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
@@ -93,7 +93,8 @@ CytoShift/
 - [x] День 8. Калибровка (RQ2)
 - [x] День 9. Ансамбль, направление цитологу (RQ3, RQ4)
 - [x] День 10. Grad-CAM, разбор ошибок
-- [ ] День 11. Mendeley LBC (RQ5)
+- [x] День 11. Mendeley LBC (RQ5)
+- [ ] Дополнительный день. Проверка на нормальных ядрах LBC
 - [x] День 12. Демо на Gradio (временная ссылка из Colab)
 - [ ] День 13. Статья
 - [ ] День 14. Проверка, слайды, защита
