@@ -29,7 +29,7 @@
 | SIPaKMeD | Греция, обычный ПАП | 4049 клеток из 966 снимков, 5 классов | обучение + тест | Plissiti et al., ICIP 2018; [cs.uoi.gr/~marina/sipakmed.html](https://www.cs.uoi.gr/~marina/sipakmed.html) (5 архивов `.7z` + [описание PDF](https://www.cs.uoi.gr/~marina/SIPAKMED/Description_of_Features.pdf)) | для экспериментов, с обязательной ссылкой на статью ICIP 2018 | <дата> |
 | Herlev | Дания, обычный ПАП | 917 клеток, 7 классов | **только тест** | Jantzen et al., 2005; [mde-lab.aegean.gr/downloads](https://mde-lab.aegean.gr/index.php/downloads/) ([smear2005.zip](https://mde-lab.aegean.gr/images/stories/docs/smear2005.zip), Part II, 85 МБ) | ссылаться на страницу и связанные работы | <дата> |
 | CRIC Cervix | Бразилия, обычный ПАП | 400 снимков, 11 534 клетки, Bethesda | обучение + тест | Rezende et al., Sci Data 2021; [figshare 10.6084/m9.figshare.c.4960286](https://figshare.com/collections/CRIC_Cervix_Cell_Classification/4960286) (1 набор с разметкой + 400 снимков, скачивается через API v2) | CC BY 4.0 | <дата> |
-| Mendeley LBC | Индия, жидкостная цитология | 962 снимка (в статье 963, но один «файл» — `Results.csv`), 460 пациенток, 4 класса: NILM 612, LSIL 113, HSIL 163, SCC 74 | **только тест** | Hussain et al., Data in Brief 2020; [Mendeley Data 10.17632/zddtpgzv63.4](https://data.mendeley.com/datasets/zddtpgzv63/4) (Download All, 2,06 ГБ, только через браузер) | CC BY 4.0 | <дата> |
+| Mendeley LBC | Индия, жидкостная цитология | 962 снимка (в статье 963, но один «файл» — `Results.csv`), 460 пациенток, 4 класса: NILM 612, LSIL 113, HSIL 163, SCC 74; по именам файлов 61 группа (43 / 4 / 10 / 4) | **только тест** | Hussain et al., Data in Brief 2020; [Mendeley Data 10.17632/zddtpgzv63.4](https://data.mendeley.com/datasets/zddtpgzv63/4) (Download All, 2,06 ГБ, только через браузер) | CC BY 4.0 | <дата> |
 
 Структура на Drive (хранятся только архивы — так данные помещаются в бесплатные 15 ГБ):
 
@@ -41,7 +41,9 @@ MyDrive/CytoShift/
 │   ├── cric/          # images/*.png + classifications.json / .csv (без архива)
 │   └── mendeley_lbc/  # zddtpgzv63-4.zip
 ├── processed/         # вырезанные клетки, cells.csv, splits.csv (день 2–3)
-└── checkpoints/       # веса моделей
+├── checkpoints/       # веса моделей
+├── results/           # таблицы CSV, рисунки, предсказания (preds/)
+└── demo/              # собранное демо (день 12)
 ```
 
 В начале каждой сессии Colab `src/stage.py` распаковывает архивы на локальный диск `/content/data` (около 100 ГБ, быстрее Drive); после перезапуска среды распаковка просто повторяется. Распакованные копии на Drive не нужны.
@@ -50,23 +52,22 @@ MyDrive/CytoShift/
 
 ## Структура репозитория
 
-Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/explain.py`, `src/evaluate.py` (метрики, bootstrap, калибровка, направление) и ноутбуки дней 1–10 и 12, демо `app.py`; остальные файлы появятся в указанные дни.
+Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/explain.py`, `src/evaluate.py` (метрики, bootstrap, калибровка, направление) и `src/lbc.py`, ноутбуки дней 1–12 и демо `app.py`.
 
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 12_demo, ...
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 11_lbc, 12_demo
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
 │   ├── prepare.py     # вырезка клеток, единый CSV (день 2)
 │   ├── split.py       # разбиение по исходным снимкам (день 3)
 │   ├── eda.py         # анализ данных, «угадывание набора» (день 3)
-│   ├── train.py       # обучение (дни 4, 6, 9)
+│   ├── train.py       # обучение (дни 4, 6, 7)
 │   ├── evaluate.py    # метрики, bootstrap, калибровка, направление (дни 5, 8, 9)
 │   ├── explain.py     # Grad-CAM, проверка «ядро или фон» (день 10)
-│   └── lbc.py         # оценка Mendeley LBC на уровне снимка (день 11)
-├── results/      # таблицы CSV и рисунки
+│   └── lbc.py         # поиск ядер и оценка Mendeley LBC по снимкам (день 11)
 ├── app.py        # демо на Gradio (день 12)
 ├── demo/         # README и зависимости для Hugging Face Spaces
 └── requirements.txt
@@ -78,6 +79,7 @@ CytoShift/
 
 1. Откройте `notebooks/01_setup_and_data_check.ipynb` в Colab.
 2. Подключите Google Drive и проверьте данные.
+3. Запускайте остальные ноутбуки по порядку номеров. GPU нужен для 03, 04, 06, 07, 10 и для ответов моделей в 11.
 
 ## Прогресс
 
