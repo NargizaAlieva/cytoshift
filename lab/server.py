@@ -1,0 +1,266 @@
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import html
+import io
+import re
+import traceback
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from PIL import Image
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from src.prepare import CROP_PX, TARGET_NUC_PX, crop_square
+
+from .engine import Engine, choose_cells, measure_diameter, read_image
+from .store import CATEGORIES, MARKS, OPEN, ROLES, Refused, Store, now
+
+PAGE = Path(__file__).parent / "page.html"
+SPECIMENS = ["обычный мазок", "жидкостная цитология"]
+MAX_UPLOAD = 130 * 2**20
+REPORT_CSS = """body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;max-width:800px;margin:32px auto;padding:0 20px;color:#17222d}
+h1{font-size:22px;margin:0}h2{font-size:16px}.result{font-size:26px;font-weight:650;margin:20px 0}table{border-collapse:collapse;width:100%}
+td,th{border-bottom:1px solid #d3dae0;padding:6px 8px 6px 0;text-align:left;vertical-align:top}figure{display:inline-block;margin:8px 10px 8px 0}
+figure img{width:110px;display:block}figcaption{font-size:12px}.warn{border:2px solid #b23a2e;padding:10px 14px;margin:20px 0}@media print{button{display:none}}"""
+
+
+def need(ok, text: str) -> None:
+    if not ok:
+        raise Refused(text)
+
+
+def png(rgb: np.ndarray, size: int | None = None) -> Response:
+    im, buf = Image.fromarray(rgb), io.BytesIO()
+    if size:
+        im = im.resize((size, size), Image.Resampling.LANCZOS)
+    im.save(buf, "PNG", compress_level=1)
+    return Response(buf.getvalue(), media_type="image/png")
+
+
+def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
+    (data / "fields").mkdir(parents=True, exist_ok=True)
+    store, worker, scale_photo = Store(data / "lab.db"), ThreadPoolExecutor(1), {}
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.exception_handler(Refused)
+    async def refused(request, e):
+        return JSONResponse(dict(error=str(e)), 400)
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        if request.method != "GET" and request.headers.get("x-lab") != "1":
+            return JSONResponse(dict(error="Запрос отклонён"), 403)
+        response = await call_next(request)
+        response.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+        return response
+
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
+    def person(name) -> str:
+        name = str(name or "").strip()
+        need(1 < len(name) <= 60, "Сначала укажите вверху, кто работает")
+        return name
+
+    def field_path(field_id: int) -> Path:
+        return data / "fields" / f"{field_id}.png"
+
+    @lru_cache(8)
+    def pixels(field_id: int) -> np.ndarray:
+        with Image.open(field_path(field_id)) as im:
+            return np.asarray(im.convert("RGB"))
+
+    async def body(request: Request) -> tuple[bytes, np.ndarray, str]:
+        raw = bytearray()
+        async for part in request.stream():
+            raw += part
+            need(len(raw) <= MAX_UPLOAD, "Файл больше 130 МБ")
+        try:
+            return bytes(raw), *read_image(bytes(raw))
+        except ValueError as e:
+            raise Refused(str(e))
+        except Exception:
+            raise Refused("Файл не открывается. Подходят PNG, TIFF, BMP и JPEG")
+
+    def analyse(case_id: int, who: str, diameter: float) -> None:
+        try:
+            cells, info = [], {}
+            for f in store.case(case_id)["fields"]:
+                found, notes = engine.field(pixels(f["id"]), diameter, f["format"])
+                info[f["id"]] = (len(found), notes)
+                cells += [dict(c, field_id=f["id"]) for c in found]
+            need(cells, "На снимках не найдено ни одного ядра")
+            store.finish_analysis(case_id, who, info, choose_cells(cells, case_id))
+        except Exception as e:
+            traceback.print_exc()
+            known = isinstance(e, (Refused, ValueError))
+            store.set_status(case_id, "новый", who, str(e) if known else "Ошибка анализа, подробности в окне программы")
+
+    @app.get("/")
+    def page():
+        return FileResponse(PAGE, media_type="text/html; charset=utf-8")
+
+    @app.get("/api/state")
+    def state():
+        return dict(cases=store.cases(), settings=store.settings(), model=engine.version, categories=CATEGORIES, marks=MARKS,
+                    roles=ROLES, open=OPEN, specimens=SPECIMENS, statistics=store.statistics())
+
+    @app.post("/api/settings")
+    def settings(d: dict):
+        diameter, rescreen = d.get("diameter"), d.get("rescreen")
+        need(diameter is None or 8 <= diameter <= 400, "Диаметр ядра должен быть от 8 до 400 пикселей")
+        need(isinstance(rescreen, int) and 10 <= rescreen <= 100, "Доля повторной проверки должна быть от 10 до 100%")
+        store.save_settings(person(d.get("person")), dict(lab=str(d.get("lab", "")).strip()[:120], diameter=diameter, rescreen=rescreen))
+        return {}
+
+    @app.post("/api/scale/photo")
+    async def scale_image(request: Request):
+        _, scale_photo["rgb"], _ = await body(request)
+        return png(scale_photo["rgb"])
+
+    @app.post("/api/scale/measure")
+    def scale_measure(d: dict):
+        need(scale_photo, "Сначала загрузите снимок")
+        return dict(diameter=measure_diameter(scale_photo["rgb"], d["x"], d["y"]))
+
+    @app.post("/api/cases")
+    def new_case(d: dict):
+        number = str(d.get("number", "")).strip()
+        need(re.fullmatch(r"[\w/.-]{1,30}", number) and re.search(r"\d", number),
+             "В номере случая нужны цифры, без пробелов. Имя пациентки не вводите")
+        need(d.get("specimen") in SPECIMENS, "Выберите тип материала")
+        return dict(id=store.new_case(person(d.get("person")), number, d["specimen"], bool(d.get("risk"))))
+
+    @app.post("/api/cases/{case_id}/fields")
+    async def add_field(case_id: int, request: Request, name: str = "", who: str = ""):
+        who = person(who)
+        raw, rgb, fmt = await body(request)
+        fid = store.add_field(who, case_id, name=Path(name).name[:80], sha=hashlib.sha256(raw).hexdigest(), format=fmt,
+                              width=rgb.shape[1], height=rgb.shape[0])
+        Image.fromarray(rgb).save(field_path(fid), compress_level=1)
+        return dict(id=fid)
+
+    @app.post("/api/cases/{case_id}/fields/{field_id}/remove")
+    def remove_field(case_id: int, field_id: int, d: dict):
+        store.remove_field(person(d.get("person")), case_id, field_id)
+        field_path(field_id).unlink(missing_ok=True)
+        return {}
+
+    @app.post("/api/cases/{case_id}/analyse")
+    def start(case_id: int, d: dict):
+        who, c, diameter = person(d.get("person")), store.case(case_id), store.settings()["diameter"]
+        need(c["fields"], "Сначала загрузите снимки")
+        if c["specimen"] != SPECIMENS[0]:
+            store.set_status(case_id, "на просмотре", who, only_from=("новый",))
+            return {}
+        need(diameter, "Сначала укажите в настройках размер нормального ядра")
+        store.set_status(case_id, "анализ", who, only_from=("новый",), model=engine.version, diameter=diameter)
+        worker.submit(analyse, case_id, who, diameter)
+        return {}
+
+    @app.get("/api/cases/{case_id}")
+    def case(case_id: int):
+        return store.case(case_id)
+
+    @app.post("/api/cells/mark")
+    def mark(d: dict):
+        need(d.get("mark") in MARKS, "Неизвестная отметка")
+        store.mark(person(d.get("person")), d["ids"], d["mark"])
+        return {}
+
+    @app.post("/api/cases/{case_id}/cells")
+    def add_cell(case_id: int, d: dict):
+        return dict(id=store.add_cell(person(d.get("person")), case_id, d["field_id"], d["x"], d["y"], "сомнительно"))
+
+    @app.post("/api/cases/{case_id}/sign")
+    def sign(case_id: int, d: dict):
+        need(d.get("category") in CATEGORIES, "Выберите категорию")
+        need(d.get("role") in ROLES, "Выберите роль")
+        return dict(status=store.sign(person(d.get("person")), d["role"], case_id, d["category"], bool(d.get("glass")),
+                                      str(d.get("comment", ""))[:2000]))
+
+    @app.post("/api/cases/{case_id}/reopen")
+    def reopen(case_id: int, d: dict):
+        reason = str(d.get("reason", "")).strip()[:500]
+        need(len(reason) >= 5, "Укажите причину исправления")
+        store.reopen(person(d.get("person")), case_id, reason)
+        return {}
+
+    @app.get("/image/{field_id}")
+    def image(field_id: int):
+        need(field_path(field_id).exists(), "Снимок не найден")
+        return FileResponse(field_path(field_id), media_type="image/png")
+
+    @app.get("/cell/{case_id}/{cell_id}")
+    def cell(case_id: int, cell_id: int):
+        c = store.case(case_id)
+        k = next((k for k in c["cells"] if k["id"] == cell_id), None)
+        need(k, "Клетка не найдена")
+        diameter = c["diameter"] or store.settings()["diameter"] or 48
+        return png(crop_square(pixels(k["field_id"]), k["x"], k["y"], round(CROP_PX * diameter / TARGET_NUC_PX))[0], 288)
+
+    @app.get("/report/{case_id}")
+    def report(case_id: int):
+        c, lab = store.case(case_id), store.settings()["lab"]
+        need(c["status"] == "готов", "Отчёт доступен после окончательного заключения")
+        e = lambda v: html.escape(str(v))
+        when = lambda x: e(x["time"].replace("T", " "))
+        active = [x for x in c["signs"] if x["active"]]
+        fixed = "".join(f"<p><b>Исправленный отчёт.</b> {when(x)}, {e(x['person'])}: {e(x['detail'])}</p>"
+                        for x in c["log"] if x["action"] == "исправление")
+        signs = "".join(f"<tr><td>{e(x['stage'])}<td>{e(x['category'])}<td>{e(x['person'])}, {e(x['role'])}<td>{when(x)}"
+                        f"<td>{'да' if x['glass'] else 'нет'}<td>{e(x['comment'] or '—')}</tr>" for x in active)
+        marked = [k for k in c["cells"] if k["mark"] in ("изменения", "сомнительно")]
+        cells = "".join(f"<figure><img src='/cell/{case_id}/{k['id']}' alt=''><figcaption>{e(k['mark'])}</figcaption></figure>" for k in marked[:12])
+        ai = (f"модель {e(c['model'])}, нормальное ядро {e(c['diameter'])} px. ИИ только отбирал клетки для просмотра"
+              if c["model"] else "не применялся")
+        return HTMLResponse(f"""<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Отчёт {e(c['number'])}</title>
+<style>{REPORT_CSS}</style></head><body><h1>Цитологическое исследование шейки матки</h1><p>{e(lab or 'Лаборатория не указана')}</p>
+<div class="warn"><b>Исследовательский прототип, не медицинское изделие.</b> Отчёт нельзя выдавать пациентке и использовать для лечения.</div>
+{fixed}<p>Случай <b>{e(c['number'])}</b>, {e(c['specimen'])}, снимков: {len(c['fields'])}</p><div class="result">{e(active[-1]['category'])}</div>
+<table><tr><th>Этап<th>Категория<th>Кто<th>Когда<th>Стекло под микроскопом<th>Комментарий</tr>{signs}</table>
+{f'<h2>Отмеченные клетки: {len(marked)}</h2>{cells}' if marked else ''}
+<p>ИИ: {ai}. Заключение дал человек. Просмотрены отдельные снимки, а не весь мазок.</p>
+<button onclick="print()">Печать или PDF</button></body></html>""")
+
+    @app.get("/export.csv")
+    def export():
+        rows = store.rows("""SELECT c.number AS случай, f.name AS снимок, k.x, k.y, k.p AS оценка_ии, k.source AS источник,
+            k.mark AS отметка, k.person AS кто, c.model AS модель, c.diameter AS диаметр FROM cells k
+            JOIN cases c ON c.id = k.case_id JOIN fields f ON f.id = k.field_id WHERE k.mark IS NOT NULL ORDER BY k.id""")
+        need(rows, "Отметок пока нет")
+        safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@" else v
+        out = io.StringIO()
+        w = csv.DictWriter(out, rows[0])
+        w.writeheader()
+        w.writerows({k: safe(v) for k, v in r.items()} for r in rows)
+        return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f"attachment; filename=cytoshift-{now()[:10]}.csv"})
+
+    return app
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--models", default="models")
+    ap.add_argument("--data", default="lab_data")
+    ap.add_argument("--port", type=int, default=7870)
+    ap.add_argument("--any-host", action="store_true", help="только для Colab")
+    a = ap.parse_args()
+    if not Path(a.models, "demo.json").exists():
+        raise SystemExit(f"Нет моделей в папке {a.models}. Скопируйте туда CytoShift/demo/models с Google Drive.")
+    print("Загружаю модели…", flush=True)
+    app = create_app(Path(a.data), Engine(a.models), ["*"] if a.any_host else ["localhost", "127.0.0.1"])
+    print(f"Откройте в браузере: http://localhost:{a.port}", flush=True)
+    uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

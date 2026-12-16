@@ -52,12 +52,12 @@ MyDrive/CytoShift/
 
 ## Структура репозитория
 
-Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/explain.py`, `src/evaluate.py` (метрики, bootstrap, калибровка, направление) и `src/lbc.py`, ноутбуки дней 1–12 и демо `app.py`.
+Готовы `src/check_data.py`, `src/stage.py`, `src/prepare.py`, `src/split.py`, `src/eda.py`, `src/train.py`, `src/explain.py`, `src/evaluate.py` (метрики, bootstrap, калибровка, направление) и `src/lbc.py`, ноутбуки дней 1–12, демо `app.py` и рабочее место цитолога `lab/`.
 
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 11_lbc, 11b_lbc_nuclei, 12_demo
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 11_lbc, 11b_lbc_nuclei, 12_demo, 13_lab
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
@@ -69,6 +69,7 @@ CytoShift/
 │   ├── explain.py     # Grad-CAM, проверка «ядро или фон» (день 10)
 │   └── lbc.py         # поиск ядер и оценка Mendeley LBC по снимкам (день 11)
 ├── app.py        # демо на Gradio (день 12)
+├── lab/          # рабочее место цитолога: снимки → галерея → заключение → отчёт
 ├── demo/         # README и зависимости для Hugging Face Spaces
 └── requirements.txt
 ```
@@ -80,6 +81,29 @@ CytoShift/
 1. Откройте `notebooks/01_setup_and_data_check.ipynb` в Colab.
 2. Подключите Google Drive и проверьте данные.
 3. Запускайте остальные ноутбуки по порядку номеров. GPU нужен для 03, 04, 06, 07, 10 и для ответов моделей в 11.
+
+## Рабочее место цитолога
+
+Порядок работы повторяет лабораторные системы с ИИ: программа отбирает клетки, а решает человек. Образец:
+[Genius Digital Diagnostics, документ FDA DEN210035](https://www.accessdata.fda.gov/cdrh_docs/reviews/DEN210035.pdf).
+Повторная проверка 10% NILM взята из [42 CFR 493.1274](https://www.law.cornell.edu/cfr/text/42/493.1274).
+
+1. Один раз измерить размер нормального ядра на своих снимках («Настройки»).
+2. Создать случай по номеру, без имени пациентки, и загрузить снимки.
+3. Просмотреть галерею: 24 самые подозрительные клетки и 6 случайных для контроля.
+4. Цитолог выбирает категорию Bethesda. Изменения подтверждает врач, часть NILM повторно смотрит другой человек.
+5. Отчёт, история действий, контроль качества, выгрузка отметок в CSV.
+
+В Colab: `notebooks/13_lab.ipynb`. На своём компьютере: скопировать `CytoShift/demo/models` с Drive в папку `models`
+репозитория и выполнить команду (нужен [uv](https://docs.astral.sh/uv/)), затем открыть http://localhost:7870.
+
+```
+uv run --no-project --python 3.12 --with-requirements lab/requirements.txt python -m lab.server
+```
+
+Данные хранятся в `lab_data` на этом компьютере. Паролей и резервных копий нет, имя человека вводится вручную. Жидкостную
+цитологию ИИ не оценивает: на ней модель проверку не прошла. Целое стекло программа не читает, только отдельные снимки.
+Для работы с пациентками нужны местная проверка с цитологом и регистрация как медицинского изделия.
 
 ## Прогресс
 
@@ -94,7 +118,8 @@ CytoShift/
 - [x] День 9. Ансамбль, направление цитологу (RQ3, RQ4)
 - [x] День 10. Grad-CAM, разбор ошибок
 - [x] День 11. Mendeley LBC (RQ5)
-- [ ] Дополнительный день. Проверка на нормальных ядрах LBC
+- [x] Дополнительный день. Проверка на нормальных ядрах LBC
 - [x] День 12. Демо на Gradio (временная ссылка из Colab)
+- [ ] Дополнительный день. Рабочее место цитолога: проверка галереи на тесте CRIC
 - [ ] День 13. Статья
 - [ ] День 14. Проверка, слайды, защита

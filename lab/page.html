@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CytoShift Lab</title>
+<style>
+:root{--ink:#25213f;--dim:#5f6078;--line:#d5dfe1;--bg:#e3eceb;--glass:#f4f9f8;--act:#37306f;--teal:#3f9a98;--orange:#e9783f;--norm:#2b7a58;--bad:#b52f45;--doubt:#966000;--junk:#686a7c;
+--label:Bahnschrift,"DIN Alternate","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select,textarea{font:inherit;color:inherit}
+button,a.btn{display:inline-block;border:1px solid #b3bdc6;background:#fff;border-radius:5px;padding:7px 14px;cursor:pointer;color:inherit;text-decoration:none}
+button:hover:not(:disabled),a.btn:hover{border-color:var(--act);background:#f1f0f9}
+button.main,a.main{background:var(--act);border-color:var(--act);color:#fff}
+button.main:hover:not(:disabled),a.main:hover{background:#4a4290}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+input,select,textarea{border:1px solid #b3bdc6;border-radius:5px;padding:8px 10px;background:#fff;width:100%}
+input[type=checkbox]{width:17px;height:17px;margin:0 8px 0 0;vertical-align:-3px;accent-color:var(--act)}
+input[type=file]{border:2px dashed #9fb9b9;background:var(--glass);padding:22px 16px;cursor:pointer}
+input[type=file]:hover{border-color:var(--teal)}
+::file-selector-button{font:inherit;border:0;border-radius:5px;background:var(--act);color:#fff;padding:7px 14px;margin-right:14px;cursor:pointer}
+label{display:block;margin:14px 0}label>span{display:block;color:var(--dim);font-size:13.5px;margin-bottom:4px}
+h1{font:600 30px/1.15 var(--label);margin:0 0 6px;overflow-wrap:anywhere}h2{font:600 18px/1.3 var(--label);margin:24px 0 10px}.dim{color:var(--dim)}h2 .dim{font-weight:400}
+header{display:flex;gap:12px 34px;align-items:center;flex-wrap:wrap;padding:14px 26px;background:#fff}
+.logo{display:flex;gap:10px;align-items:center;font:600 22px/1 var(--label)}.logo svg{width:38px;height:34px}
+nav{display:flex;gap:4px 24px;flex:1;flex-wrap:wrap}
+nav button,nav button:hover:not(:disabled){background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:6px 0}
+nav button:hover:not(:disabled){border-color:#f3c3a8}nav button.on:not(:disabled){border-color:var(--orange);font-weight:600}
+.who{display:flex;gap:8px}.who input{width:190px}.who select{width:115px}
+.warn{background:#fbe9d9;padding:7px 26px;font-size:14px}
+main{display:grid;grid-template-columns:270px minmax(0,1fr);gap:26px;padding:26px;align-items:start;max-width:1700px}
+main.wide{grid-template-columns:minmax(0,960px)}
+section{background:#fff;border-radius:8px;padding:26px 28px}
+/* Список случаев: предметные стёкла, цвет матовой метки показывает статус */
+.list{background:none;padding:0;display:grid;gap:10px}
+.slide,.slide:hover:not(:disabled){display:grid;grid-template-columns:14px 1fr;width:100%;padding:0;text-align:left;border:1px solid #bfd0d0;border-radius:4px;background:var(--glass);overflow:hidden}
+.slide:hover:not(:disabled){border-color:var(--act)}
+.slide::before{content:"";background:var(--st,#aeb6c2)}
+.slide>span{padding:10px 13px;min-width:0}.slide b{display:block;font:600 17px/1.25 var(--label);overflow-wrap:anywhere}.slide small{display:block;color:var(--dim);font-size:13px}
+.slide.on,.slide.on:hover{background:#fff;border-color:var(--act);box-shadow:0 0 0 1px var(--act)}
+.new{border-style:dashed;border-color:#8fa9aa;background:none;padding:11px;font-weight:600}.new.on{background:#fff;border:1px solid var(--act)}
+.s1{--st:var(--teal)}.s2{--st:var(--orange)}.s3{--st:var(--bad)}.s4{--st:var(--norm)}
+/* Новый случай */
+.start{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:20px 48px;align-items:center}
+.glass{display:grid;grid-template-columns:29% 1fr;aspect-ratio:2.75;max-width:640px;border:1px solid #b9cdcd;border-radius:5px;background:var(--glass);overflow:hidden;transform:rotate(-2deg)}
+.glass div{background:#cfdfdf;padding:8% 9%;font:600 clamp(15px,1.7vw,23px)/1.15 var(--label);overflow:hidden;overflow-wrap:anywhere}.glass small{display:block;font:400 13px/1.3 var(--label);margin-top:8px}
+.glass svg{width:100%;height:100%;display:block}
+/* Этапы */
+.steps{display:flex;flex-wrap:wrap;gap:6px 0;list-style:none;margin:16px 0 4px;padding:0;font-size:14px;color:var(--dim)}
+.steps li{display:flex;align-items:center}.steps li::before{content:"";width:11px;height:11px;border-radius:50%;border:2px solid #aab3bf;margin-right:7px}
+.steps li+li{margin-left:10px}.steps li+li::after{content:"";order:-1;width:26px;height:2px;background:#c8d1d6;margin-right:10px}
+.steps .past::before{background:var(--teal);border-color:var(--teal)}.steps .now{color:var(--ink);font-weight:600}.steps .now::before{background:var(--orange);border-color:var(--orange)}
+.work{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:34px;margin-top:20px}.work>div>:first-child{margin-top:0}
+/* Одно деление полосы = одна клетка */
+.prog{display:flex;gap:2px;height:9px;margin:0 0 6px}.prog i{flex:1;background:#d5dfe1;border-radius:1px}
+.m0{--m:var(--norm)}.m1{--m:var(--bad)}.m2{--m:var(--doubt)}.m3{--m:var(--junk)}.prog i[class]{background:var(--m)}
+.grid{display:grid;grid-template-columns:repeat(6,1fr);gap:9px}
+.tile,.tile:hover:not(:disabled){padding:0;border:0;border-radius:5px;overflow:hidden;background:#e3eaeb}
+.tile img{display:block;width:100%;aspect-ratio:1}
+.tile i{display:block;font:500 12px/21px var(--label);height:21px;text-align:center;white-space:nowrap}
+.tile[class*=" m"] i{background:var(--m);color:#fff}
+.tile:hover:not(.sel){box-shadow:0 0 0 2px #b9b5dc}.tile.sel{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--ink)}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.marks{position:sticky;bottom:0;z-index:1;background:#fff;padding:12px 0;margin:8px 0 0}
+.marks button{flex:1;padding:10px 8px;border-color:var(--m);color:var(--m);font-weight:600;white-space:nowrap}.marks button:hover:not(:disabled){background:var(--m);border-color:var(--m);color:#fff}
+kbd{font:500 13px var(--label);margin-left:7px;opacity:.75}
+.view{max-height:460px;overflow:auto;background:#dfe7e8;border-radius:6px}.frame{position:relative;width:100%}.frame img{display:block;width:100%;height:auto}
+.frame.full{width:max-content}.frame.full img{width:auto}.adding img,#sphoto{cursor:crosshair}
+.dot{position:absolute;border:3px solid #ffd500;box-shadow:0 0 0 2px #000;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+#sign{background:var(--glass);border-radius:6px;padding:4px 20px 8px;margin-top:20px}#sign h2{margin-top:14px}
+.note{background:#fbf1dc;border-radius:5px;padding:9px 14px;margin:10px 0}
+.file{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.file span{flex:1;min-width:0;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:8px 14px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;font-size:13.5px}details{margin-top:22px}summary{cursor:pointer}
+/* Контроль качества */
+.stat{display:grid;grid-template-columns:120px 1fr;gap:0 20px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.stat>b{font:600 34px/1 var(--label)}.stat>b.none{font-size:17px;font-weight:400;color:var(--dim)}
+.meter{height:7px;background:#dfe7e8;border-radius:2px;margin-top:7px}.meter i{display:block;height:100%;background:var(--teal);border-radius:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}
+#say{position:fixed;z-index:5;left:50%;bottom:24px;transform:translateX(-50%);max-width:90vw;border-radius:6px;color:#fff;background:var(--ink)}
+#say.on{padding:12px 20px}#say.bad{background:var(--bad)}
+@media(max-width:1200px){.work,.start{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:800px){nav{order:1;flex:1 0 100%}header,main{padding:16px}.warn{padding:7px 16px}main{grid-template-columns:minmax(0,1fr)}section:not(.list){padding:20px 16px}.grid{grid-template-columns:repeat(4,1fr)}.two{grid-template-columns:1fr}.marks button{flex:1 1 40%}.who{width:100%}.who input{flex:1}.stat{grid-template-columns:84px 1fr}.stat>b{font-size:27px}}
+</style></head><body>
+<header><div class="logo"><svg viewBox="0 0 38 34" aria-hidden="true"><path d="M8 4 26 1l11 12-5 16-18 4L1 20z" fill="#f0a27b"/><ellipse cx="20" cy="17" rx="6.5" ry="5.5" fill="#37306f"/></svg>CytoShift Lab</div><nav id="nav"></nav><div class="who"><input id="person" placeholder="Кто работает" aria-label="Кто работает"><select id="role" aria-label="Роль"></select></div></header>
+<div class="warn"><b>Исследовательский прототип.</b> Не медицинское изделие: для решений о пациентках не использовать. Имена пациенток не вводить.</div>
+<main id="main"></main><div id="say" role="status"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const when = t => esc(t.replace('T', ' '));
+const median = a => { const b = [...a].sort((x, y) => x - y), n = b.length; return n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2 };
+let S, C = null, tab = 'cases', sel = null, field = null, full = false, adding = false, draft = {}, points = [], timer;
+
+function say(text, bad) {
+  const e = $('#say'); e.textContent = text; e.className = 'on' + (bad ? ' bad' : '');
+  clearTimeout(say.t); say.t = setTimeout(() => { e.textContent = ''; e.className = '' }, bad ? 7000 : 2500);
+}
+async function api(url, data) {
+  const file = data instanceof Blob, o = data === undefined ? {} : { method: 'POST', headers: { 'X-Lab': '1' } };
+  if (file) o.body = data;
+  else if (data) { o.headers['Content-Type'] = 'application/json'; o.body = JSON.stringify({ person: $('#person').value, role: $('#role').value, ...data }) }
+  let r, t = 'Ошибка программы';
+  try { r = await fetch(url, o) } catch { t = 'Нет связи с программой. Проверьте, что она запущена' }
+  if (r?.ok) return r;
+  if (r) try { t = (await r.json()).error || t } catch {}
+  say(t, 1); throw new Error(t);
+}
+const get = async (url, data) => (await api(url, data)).json();
+async function load(id) {
+  S = await get('/api/state');
+  if (id !== undefined) {
+    if (C?.id !== id) { sel = field = null; adding = false; draft = {} }
+    C = id ? await get('/api/cases/' + id) : null;
+    if (!C?.fields.some(f => f.id === field)) field = C?.fields[0]?.id ?? null;
+  }
+  draw();
+}
+
+const tone = { 'анализ': 1, 'на просмотре': 2, 'повторная проверка': 2, 'у врача': 3, 'готов': 4 };
+const list = () => `<section class="list"><button data-open="0" class="new ${C ? '' : 'on'}">+ Новый случай</button>${S.cases.map(c =>
+  `<button data-open="${c.id}" class="slide s${tone[c.status] || 0} ${C?.id === c.id ? 'on' : ''}"><span><b>${esc(c.number)}</b>${c.result ? esc(c.result) : ''}<small>${esc(c.status)}, снимков: ${c.n_fields}</small></span></button>`).join('')}</section>`;
+
+const smear = (() => {
+  let seed = 11, out = ''; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < 46; i++) {
+    const x = 35 + rnd() * 390, y = 25 + rnd() * 180, size = 15 + rnd() * 15, turn = rnd() * 6, n = 6;
+    const p = [...Array(n)].map((_, j) => { const a = turn + j * 2 * Math.PI / n, k = size * (.75 + rnd() * .45); return `${(x + k * Math.cos(a)).toFixed(1)},${(y + k * Math.sin(a) * .85).toFixed(1)}` });
+    const c = ['#6db7b3', '#8ecbc4', '#f0a27b', '#e8a5ab'][Math.floor(rnd() * 4)];
+    out += `<polygon points="${p.join(' ')}" fill="${c}" stroke="${c}" stroke-width="5" stroke-linejoin="round" opacity=".6"/><ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="3.6" ry="3" fill="#37306f"/>`;
+  }
+  return `<svg viewBox="0 0 460 230" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
+})();
+
+const fresh = () => `<section><div class="start"><div><h1>Новый случай</h1>${S.settings.diameter ? '' : '<p class="note">Сначала откройте «Настройки» и укажите размер нормального ядра на ваших снимках.</p>'}
+  <form id="fresh"><label><span>Номер случая, без имени пациентки</span><input name="number" required maxlength="30"></label>
+  <label><span>Материал</span><select name="specimen">${S.specimens.map(s => `<option>${s}`).join('')}</select></label>
+  <label><input type="checkbox" name="risk">Повышенный риск: повторная проверка обязательна</label><button class="main">Создать</button></form>
+  <p class="dim">На жидкостной цитологии модель проверку не прошла, поэтому такие случаи просматривают без подсказок ИИ.</p></div>
+  <div class="glass" aria-hidden="true"><div><span id="onglass">№ случая</span><small id="onglass2">${S.specimens[0]}</small></div>${smear}</div></div></section>`;
+
+const uploads = () => `<h2>Снимки</h2>${C.fields.map(f => `<div class="file"><span>${esc(f.name)} <small class="dim">${f.width}×${f.height}, ${esc(f.format)}</small></span><button data-remove="${f.id}" aria-label="Убрать ${esc(f.name)}">Убрать</button></div>`).join('')}
+  <label><span>Снимки с микроскопа, лучше PNG или TIFF. Можно перетащить сюда</span><input type="file" id="files" multiple accept="image/*"></label>
+  <button class="main" data-do="analyse" ${C.fields.length ? '' : 'disabled'}>${C.specimen === S.specimens[0] ? 'Найти подозрительные клетки' : 'Перейти к просмотру'}</button>`;
+
+function gallery(open) {
+  const left = C.cells.filter(c => !c.mark).length;
+  const tiles = [['ai', 'Самые подозрительные'], ['control', 'Контроль: случайные из остальных'], ['человек', 'Добавлены вручную']].map(([k, t]) => {
+    const g = C.cells.filter(c => c.source === k);
+    return g.length ? `<h2>${t} <span class="dim">${g.length}</span></h2><div class="grid">${g.map(c =>
+      `<button class="tile ${c.mark ? 'm' + S.marks.indexOf(c.mark) : ''} ${sel === c.id ? 'sel' : ''}" data-cell="${c.id}" aria-label="Клетка ${c.id}, ${c.mark || 'без отметки'}"><img src="/cell/${C.id}/${c.id}" alt=""><i>${c.mark || '—'}</i></button>`).join('')}</div>` : ''
+  }).join('');
+  if (!tiles) return '<p>ИИ здесь не применялся. Просмотрите снимки и добавьте важные клетки.</p>';
+  const bar = `<div class="prog" aria-hidden="true">${C.cells.map(c => c.mark ? `<i class="m${S.marks.indexOf(c.mark)}"></i>` : '<i></i>').join('')}</div><div class="dim">Отмечено ${C.cells.length - left} из ${C.cells.length}</div>`;
+  return bar + tiles + (open ? `<div class="bar marks">${S.marks.map((m, i) => `<button class="m${i}" data-mark="${m}" ${sel ? '' : 'disabled'}>${m}<kbd>${i + 1}</kbd></button>`).join('')}</div>
+    <div class="bar"><button data-do="rest" ${left ? '' : 'disabled'}>Остальные просмотрены: норма (${left})</button><span class="dim">Стрелки: другая клетка. 1–4: отметка.</span></div>` : '');
+}
+
+const photo = open => `<div class="bar">${C.fields.map((f, i) => `<button data-field="${f.id}" class="${f.id === field ? 'main' : ''}">Снимок ${i + 1}</button>`).join('')}
+  <button data-do="zoom">${full ? 'Весь снимок' : 'Крупно'}</button>${open ? `<button data-do="add" class="${adding ? 'main' : ''}">${adding ? 'Нажмите на клетку на снимке' : '+ Добавить клетку'}</button>` : ''}</div>
+  <div class="view" id="view"><div class="frame ${full ? 'full' : ''} ${adding ? 'adding' : ''}" id="frame"><img src="/image/${field}" id="photo" width="${C.fields.find(f => f.id === field).width}" height="${C.fields.find(f => f.id === field).height}" alt="Снимок мазка"></div></div>
+  ${C.model ? `<p class="dim">Найдено объектов, похожих на ядра: ${C.fields.find(f => f.id === field).nuclei}. Это не число клеток в мазке.</p>` : ''}`;
+
+const signForm = () => `<form id="sign"><h2>Заключение</h2><label><span>Категория по Bethesda</span><select name="category"><option value="">Выберите</option>${S.categories.map(c => `<option ${draft.category === c ? 'selected' : ''}>${c}`).join('')}</select></label>
+  <label><input type="checkbox" name="glass" ${draft.glass ? 'checked' : ''}>Стекло просмотрено под микроскопом</label>
+  <label><span>Комментарий</span><textarea name="comment" rows="2">${esc(draft.comment)}</textarea></label><button class="main">Подписать</button>
+  <p class="dim">При сомнении посмотрите стекло под микроскопом.</p></form>`;
+
+function steps() {
+  const now = { 'новый': 'Снимки', 'анализ': 'Анализ', 'на просмотре': 'Просмотр', 'готов': 'Готово' }[C.status] || 'Вторая подпись';
+  const second = now === 'Вторая подпись' || C.signs.filter(s => s.active).length > 1;
+  const all = ['Снимки', C.specimen === S.specimens[0] && 'Анализ', 'Просмотр', second && 'Вторая подпись', 'Готово'].filter(Boolean), at = all.indexOf(now);
+  return `<ol class="steps">${all.map((t, i) => `<li class="${i < at || now === 'Готово' ? 'past' : i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${t}</li>`).join('')}</ol>`;
+}
+function one() {
+  const open = S.open.includes(C.status);
+  let h = `<section><h1>${esc(C.number)}</h1><div class="dim">${esc(C.specimen)} · ${esc(C.status)}${C.risk ? ' · повышенный риск' : ''}</div>${steps()}`;
+  if (C.error) h += `<p class="note">${esc(C.error)}</p>`;
+  if (C.status === 'новый') h += uploads();
+  else if (C.status === 'анализ') h += '<h2>Идёт анализ…</h2><p>Программа ищет ядра и оценивает каждую клетку.</p>';
+  else {
+    if (C.status === 'повторная проверка') h += '<p class="note">Первое заключение NILM. Другой человек должен заново просмотреть галерею и снимки.</p>';
+    if (C.status === 'у врача') h += '<p class="note">Найдены изменения или материал непригоден. Нужно заключение врача.</p>';
+    h += C.fields.flatMap((f, i) => f.notes.map(n => `<p class="note">Снимок ${i + 1}: ${esc(n)}</p>`)).join('');
+    h += `<div class="work"><div>${gallery(open)}</div><div>${photo(open)}${open ? signForm() : `<div class="bar"><a class="btn main" href="/report/${C.id}" target="_blank">Открыть отчёт</a><button data-do="reopen">Исправить заключение</button></div>`}</div></div>`;
+  }
+  if (C.signs.length) h += `<h2>Подписи</h2><div class="scroll"><table><tr><th>Этап<th>Категория<th>Кто<th>Когда<th>Комментарий</tr>${C.signs.map(s =>
+    `<tr class="${s.active ? '' : 'dim'}"><td>${esc(s.stage)}${s.active ? '' : ' (отменено)'}<td>${esc(s.category)}<td>${esc(s.person)}, ${esc(s.role)}<td>${when(s.time)}<td>${esc(s.comment)}</tr>`).join('')}</table></div>`;
+  return h + `<details><summary>История случая (${C.log.length})</summary><div class="scroll"><table>${C.log.map(l => `<tr><td>${when(l.time)}<td>${esc(l.person)}<td>${esc(l.action)}<td>${esc(l.detail)}</tr>`).join('')}</table></div></details></section>`;
+}
+
+function quality() {
+  const q = S.statistics, rows = (a, k) => a.map(d => `<tr><td>${esc(d[k])}<td>${d.n}</tr>`).join('') || '<tr><td class="dim">Пока нет</tr>';
+  const stat = (t, [a, b]) => `<div class="stat">${b ? `<b>${Math.round(100 * a / b)}%</b>` : '<b class="none">нет данных</b>'}<div>${t}${b ? ` <span class="dim">${a} из ${b}</span><div class="meter"><i style="width:${100 * a / b}%"></i></div>` : ''}</div></div>`;
+  return `<section><h1>Контроль качества</h1><p class="dim">По отметкам людей в этой лаборатории.</p>
+  ${stat('Клетки из подборки ИИ, отмеченные как изменения или сомнительные', q.confirmed)}
+  ${stat('Не клетки в подборке ИИ', q.junk)}
+  ${stat('Изменения и сомнительные среди контрольных клеток: возможные пропуски ИИ', q.missed)}
+  ${stat('Расхождения при повторной проверке NILM', q.rescreen)}
+  <div class="stat"><b>${q.added}</b><div>Изменённые клетки, которые люди добавили сами</div></div>
+  <div class="two"><div><h2>Готовые случаи</h2><table>${rows(q.done, 'category')}</table></div><div><h2>Случаев за сегодня</h2><table>${rows(q.today, 'person')}</table></div></div>
+  <h2>Выгрузка отметок</h2><p>Файл нужен для местной проверки и калибровки. Сама модель на отметках не учится.</p>
+  <a class="btn" href="/export.csv">Скачать CSV</a><p class="dim">Модель: ${esc(S.model)}</p></section>`;
+}
+
+const settings = () => `<section><h1>Настройки лаборатории</h1><form id="settings"><label><span>Лаборатория</span><input name="lab" maxlength="120" value="${esc(draft.lab ?? S.settings.lab)}"></label>
+  <label><span>Диаметр ядра нормальной клетки на ваших снимках, пикселей</span><input name="diameter" type="number" min="8" max="400" step="0.1" value="${esc(draft.diameter ?? S.settings.diameter)}"></label>
+  <label><span>Повторно проверять случайные NILM, % (не меньше 10)</span><input name="rescreen" type="number" min="10" max="100" required value="${esc(draft.rescreen ?? S.settings.rescreen)}"></label><button class="main">Сохранить</button></form>
+  <h2>Измерить размер ядра</h2><p>Загрузите снимок нормального мазка с вашего микроскопа и нажмите на 10 или больше нормальных ядер. После смены камеры или объектива измерьте заново.</p>
+  <input type="file" id="scale" accept="image/*" aria-label="Снимок для измерения">
+  <div class="bar"><span id="found"></span><button data-do="use" disabled>Использовать медиану</button></div><div class="view" id="sview" hidden><img id="sphoto" style="display:block" alt="Снимок для измерения"></div></section>`;
+
+function draw() {
+  if (!$('#role').options.length) $('#role').innerHTML = S.roles.map(r => `<option>${r}`).join('');
+  $('#nav').innerHTML = [['cases', 'Случаи'], ['quality', 'Контроль качества'], ['settings', 'Настройки']].map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('');
+  const m = $('#main'); m.className = tab === 'cases' ? '' : 'wide';
+  m.innerHTML = tab === 'cases' ? list() + (C ? one() : fresh()) : tab === 'quality' ? quality() : settings();
+  clearTimeout(timer);
+  if (tab === 'cases' && C?.status === 'анализ') timer = setTimeout(() => load(C.id), 1500);
+  place();
+}
+function place() {
+  const im = $('#photo'), c = C?.cells.find(c => c.id === sel), f = C?.fields.find(f => f.id === field);
+  if (!im || !c || c.field_id !== field) return;
+  const go = () => {
+    const k = im.clientWidth / f.width, r = Math.max(16, (C.diameter || S.settings.diameter || 48) * 1.8 * k), e = document.createElement('div'), v = $('#view');
+    e.className = 'dot'; e.style.cssText = `left:${c.x * k}px;top:${c.y * k}px;width:${r}px;height:${r}px`; $('#frame').append(e);
+    v.scrollTo(c.x * k - v.clientWidth / 2, c.y * k - v.clientHeight / 2);
+  };
+  if (im.complete && im.naturalWidth) go(); else im.onload = go;
+}
+function pick(id) { sel = id; field = C.cells.find(c => c.id === id).field_id; draw() }
+async function setMark(mark) {
+  if (!sel) return;
+  const i = C.cells.findIndex(c => c.id === sel);
+  await api('/api/cells/mark', { ids: [sel], mark });
+  const next = C.cells.slice(i + 1).find(c => !c.mark);
+  if (next) { sel = next.id; field = next.field_id }
+  await load(C.id);
+}
+
+const actions = {
+  zoom() { full = !full; draw() },
+  add() { adding = !adding; draw() },
+  use() { $('#settings').diameter.value = median(points).toFixed(1); say('Теперь нажмите «Сохранить»') },
+  async analyse() { await api(`/api/cases/${C.id}/analyse`, {}); load(C.id) },
+  async rest() {
+    const ids = C.cells.filter(c => !c.mark).map(c => c.id);
+    if (confirm(`Вы просмотрели все оставшиеся клетки (${ids.length}) и считаете их нормой?`)) { await api('/api/cells/mark', { ids, mark: 'норма' }); load(C.id) }
+  },
+  async reopen() { const reason = prompt('Почему нужно исправить заключение?'); if (reason) { await api(`/api/cases/${C.id}/reopen`, { reason }); load(C.id) } }
+};
+document.addEventListener('click', async e => {
+  const t = e.target, d = t.closest('button')?.dataset;
+  if (t.id === 'photo' && adding) {
+    const r = t.getBoundingClientRect(), k = C.fields.find(f => f.id === field).width / r.width;
+    sel = (await get(`/api/cases/${C.id}/cells`, { field_id: field, x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k })).id;
+    adding = false; say('Клетка добавлена как сомнительная, отметку можно изменить'); return load(C.id);
+  }
+  if (t.id === 'sphoto') {
+    const r = t.getBoundingClientRect(), { diameter } = await get('/api/scale/measure', { x: e.clientX - r.left, y: e.clientY - r.top });
+    if (!diameter) return say('Здесь ядро не измерилось, нажмите на другое', 1);
+    points.push(diameter); $('[data-do=use]').disabled = points.length < 10;
+    $('#found').textContent = `Последнее: ${diameter} px. Измерено ядер: ${points.length}, медиана ${median(points).toFixed(1)} px`; return;
+  }
+  if (!d) return;
+  if (d.tab) { tab = d.tab; draft = {}; points = []; load(C?.id) }
+  else if (d.open) load(+d.open);
+  else if (d.cell) pick(+d.cell);
+  else if (d.mark) setMark(d.mark);
+  else if (d.field) { field = +d.field; draw() }
+  else if (d.remove) { await api(`/api/cases/${C.id}/fields/${d.remove}/remove`, {}); field = null; load(C.id) }
+  else if (d.do) actions[d.do]();
+});
+document.addEventListener('input', e => {
+  const n = e.target.closest('#fresh'); if (n) { $('#onglass').textContent = n.number.value || '№ случая'; $('#onglass2').textContent = n.specimen.value }
+  const f = e.target.closest('#sign'); if (f) draft = { ...Object.fromEntries(new FormData(f)), glass: f.glass.checked };
+});
+document.addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, d = Object.fromEntries(new FormData(f));
+  if (f.id === 'fresh') load((await get('/api/cases', { ...d, risk: f.risk.checked })).id);
+  if (f.id === 'settings') { await api('/api/settings', { ...d, diameter: d.diameter ? +d.diameter : null, rescreen: +d.rescreen }); points = []; say('Сохранено'); load() }
+  if (f.id === 'sign') {
+    const { status } = await get(`/api/cases/${C.id}/sign`, { ...d, glass: f.glass.checked });
+    draft = {}; say(status === 'готов' ? 'Заключение готово' : 'Подписано. Дальше: ' + status); load(C.id);
+  }
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.id === 'files') {
+    try { for (const f of [...t.files]) { say('Загружаю ' + f.name); await api(`/api/cases/${C.id}/fields?name=${encodeURIComponent(f.name)}&who=${encodeURIComponent($('#person').value)}`, f) } } finally { load(C.id) }
+  }
+  if (t.id === 'scale' && t.files[0]) {
+    const r = await api('/api/scale/photo', t.files[0]); points = []; $('#found').textContent = ''; $('[data-do=use]').disabled = true;
+    $('#sphoto').src = URL.createObjectURL(await r.blob()); $('#sview').hidden = false;
+  }
+  if (t.id === 'person' || t.id === 'role') sessionStorage[t.id] = t.value;
+});
+document.addEventListener('keydown', e => {
+  if (!C || tab !== 'cases' || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const i = C.cells.findIndex(c => c.id === sel), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (step && C.cells.length) { e.preventDefault(); pick(C.cells[Math.max(0, Math.min(C.cells.length - 1, i + step))].id) }
+  if (/^[1-4]$/.test(e.key) && S.open.includes(C.status)) setMark(S.marks[e.key - 1]);
+});
+window.addEventListener('unhandledrejection', e => e.preventDefault());
+load().then(() => { $('#person').value = sessionStorage.person || ''; if (sessionStorage.role) $('#role').value = sessionStorage.role });
+</script></body></html>
