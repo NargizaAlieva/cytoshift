@@ -13,7 +13,7 @@ CATEGORIES = ["NILM", "ASC-US", "LSIL", "ASC-H", "HSIL", "SCC", "AGC", UNSAT]
 MARKS = ["норма", "изменения", "сомнительно", "не клетка"]
 ROLES = ["цитолог", "врач"]
 OPEN = ("на просмотре", "у врача", "повторная проверка")
-DEFAULTS = dict(lab="", diameter=None, rescreen=10)
+DEFAULTS = dict(lab="", diameter=None, rescreen=10, demo=False, calibration=None)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -39,11 +39,19 @@ def now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def same_scale(a: float | None, b: float | None) -> bool:
+    return bool(a and b) and abs(a / b - 1) <= 0.05
+
+
 class Store:
     def __init__(self, path: str | Path):
         self.path, self.lock = str(path), threading.RLock()
         with self.open() as db:
             db.executescript(SCHEMA)
+            have = {r["name"] for r in db.execute("PRAGMA table_info(fields)")}
+            for name, kind in (("look", "TEXT"), ("strange", "INTEGER DEFAULT 0")):
+                if name not in have:
+                    db.execute(f"ALTER TABLE fields ADD COLUMN {name} {kind}")
             db.execute("UPDATE cases SET status = 'новый', error = 'Анализ был прерван, запустите его снова' WHERE status = 'анализ'")
 
     @contextmanager
@@ -80,6 +88,21 @@ class Store:
             for k, v in values.items():
                 db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (k, json.dumps(v, ensure_ascii=False)))
             self.note(db, None, person, "настройки", json.dumps(values, ensure_ascii=False))
+
+    def save_calibration(self, person: str, cal: dict | None, text: str) -> None:
+        with self.open() as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('calibration', ?)", (json.dumps(cal, ensure_ascii=False),))
+            self.note(db, None, person, "калибровка", text)
+
+    def local_marks(self, model: str, diameter: float | None) -> list[dict]:
+        rows = self.rows("SELECT k.case_id, k.p, k.mark, c.diameter FROM cells k JOIN cases c ON c.id = k.case_id "
+                         "WHERE c.status = 'готов' AND c.model = ? AND k.p IS NOT NULL AND k.mark IS NOT NULL ORDER BY k.id", (model,))
+        return [dict(case_id=r["case_id"], p=r["p"], y=int(r["mark"] in ("изменения", "сомнительно")))
+                for r in rows if same_scale(r["diameter"], diameter)]
+
+    def local_looks(self, case_ids: list[int]) -> list[list[float]]:
+        rows = self.rows("SELECT case_id, look FROM fields WHERE look IS NOT NULL AND look != 'null'")
+        return [json.loads(r["look"]) for r in rows if r["case_id"] in set(case_ids)]
 
     def new_case(self, person: str, number: str, specimen: str, risk: bool) -> int:
         with self.open() as db:
@@ -120,8 +143,9 @@ class Store:
     def finish_analysis(self, case_id: int, person: str, fields: dict, cells: list[dict]) -> None:
         with self.open() as db:
             self._case(db, case_id, "анализ")
-            for fid, (n, notes) in fields.items():
-                db.execute("UPDATE fields SET nuclei = ?, notes = ? WHERE id = ?", (n, json.dumps(notes, ensure_ascii=False), fid))
+            for fid, (n, notes, look, strange) in fields.items():
+                db.execute("UPDATE fields SET nuclei = ?, notes = ?, look = ?, strange = ? WHERE id = ?",
+                           (n, json.dumps(notes, ensure_ascii=False), json.dumps(look), int(strange), fid))
             db.executemany("INSERT INTO cells (case_id, field_id, x, y, p, source) VALUES (?,?,?,?,?,?)",
                            [(case_id, c["field_id"], c["x"], c["y"], c["p"], c["source"]) for c in cells])
             db.execute("UPDATE cases SET status = 'на просмотре' WHERE id = ?", (case_id,))
@@ -200,9 +224,9 @@ class Store:
                 f["notes"] = json.loads(f["notes"])
             return c
 
-    def rows(self, sql: str) -> list[dict]:
+    def rows(self, sql: str, values: tuple = ()) -> list[dict]:
         with self.open() as db:
-            return [dict(r) for r in db.execute(sql)]
+            return [dict(r) for r in db.execute(sql, values)]
 
     def statistics(self) -> dict:
         cells = self.rows("SELECT mark, source FROM cells WHERE mark IS NOT NULL")

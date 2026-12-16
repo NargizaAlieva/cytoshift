@@ -15,6 +15,8 @@ from src.lbc import find_nuclei
 from src.prepare import CROP_PX, TARGET_NUC_PX, crop_square, estimate_nucleus_diameter, resize
 from src.train import load_checkpoint, predict
 
+from .local import describe
+
 RUN = "cric"
 N_TOP, N_CONTROL = 24, 6
 MAX_PIXELS = 40_000_000
@@ -70,6 +72,8 @@ class Engine:
         for f in self.settings["files"]:
             digest.update((folder / f).read_bytes())
         self.version = f"effb0-{RUN}-{digest.hexdigest()[:10]}"
+        known = folder / "known.json"
+        self.known = json.loads(known.read_text(encoding="utf-8")) if known.exists() else None
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.models = [load_checkpoint(folder / f, self.device) for f in self.settings["files"]]
 
@@ -80,6 +84,9 @@ class Engine:
         return sigmoid(ensemble_logit(logits))
 
     def field(self, rgb: np.ndarray, diameter: float, fmt: str) -> tuple[list[dict], list[str]]:
+        return self.inspect(rgb, diameter, fmt)[:2]
+
+    def inspect(self, rgb: np.ndarray, diameter: float, fmt: str) -> tuple[list[dict], list[str], list[float] | None]:
         scale = TARGET_NUC_PX / diameter
         if rgb.shape[0] * rgb.shape[1] * scale ** 2 > MAX_PIXELS:
             raise ValueError("Проверьте размер нормального ядра в настройках: он слишком мал для этого снимка.")
@@ -87,9 +94,11 @@ class Engine:
         found = find_nuclei(scaled)
         notes = check_quality(scaled, fmt, found)
         if not len(found):
-            return [], notes
-        p = self.score([crop_square(scaled, x, y, CROP_PX)[0] for x, y, _ in found])
-        return [dict(x=float(x / scale), y=float(y / scale), p=float(q)) for (x, y, _), q in zip(found, p)], notes
+            return [], notes, None
+        crops = [crop_square(scaled, x, y, CROP_PX)[0] for x, y, _ in found]
+        p = self.score(crops)
+        cells = [dict(x=float(x / scale), y=float(y / scale), p=float(q)) for (x, y, _), q in zip(found, p)]
+        return cells, notes, describe(crops)
 
 
 def choose_cells(cells: list[dict], seed: int) -> list[dict]:

@@ -55,6 +55,7 @@ section{background:#fff;border-radius:8px;padding:26px 28px}
 .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:9px}
 .tile,.tile:hover:not(:disabled){padding:0;border:0;border-radius:5px;overflow:hidden;background:#e3eaeb}
 .tile img{display:block;width:100%;aspect-ratio:1}
+.tile{position:relative}.tile em{position:absolute;top:4px;right:4px;padding:0 5px;border-radius:3px;background:#ffffffe6;color:var(--ink);font:600 12px/18px var(--label)}
 .tile i{display:block;font:500 12px/21px var(--label);height:21px;text-align:center;white-space:nowrap}
 .tile[class*=" m"] i{background:var(--m);color:#fff}
 .tile:hover:not(.sel){box-shadow:0 0 0 2px #b9b5dc}.tile.sel{box-shadow:0 0 0 2px #fff,0 0 0 5px var(--ink)}
@@ -81,7 +82,7 @@ th{color:var(--dim);font-weight:500;font-size:13.5px}details{margin-top:22px}sum
 @media(max-width:800px){nav{order:1;flex:1 0 100%}header,main{padding:16px}.warn{padding:7px 16px}main{grid-template-columns:minmax(0,1fr)}section:not(.list){padding:20px 16px}.grid{grid-template-columns:repeat(4,1fr)}.two{grid-template-columns:1fr}.marks button{flex:1 1 40%}.who{width:100%}.who input{flex:1}.stat{grid-template-columns:84px 1fr}.stat>b{font-size:27px}}
 </style></head><body>
 <header><div class="logo"><svg viewBox="0 0 38 34" aria-hidden="true"><path d="M8 4 26 1l11 12-5 16-18 4L1 20z" fill="#f0a27b"/><ellipse cx="20" cy="17" rx="6.5" ry="5.5" fill="#37306f"/></svg>CytoShift Lab</div><nav id="nav"></nav><div class="who"><input id="person" placeholder="Кто работает" aria-label="Кто работает"><select id="role" aria-label="Роль"></select></div></header>
-<div class="warn"><b>Исследовательский прототип.</b> Не медицинское изделие: для решений о пациентках не использовать. Имена пациенток не вводить.</div>
+<div class="warn"><b id="demo" hidden>Режим показа. </b><b>Исследовательский прототип.</b> Не медицинское изделие: для решений о пациентках не использовать. Имена пациенток не вводить.</div>
 <main id="main"></main><div id="say" role="status"></div>
 <script>
 const $ = s => document.querySelector(s);
@@ -146,11 +147,13 @@ function gallery(open) {
   const tiles = [['ai', 'Самые подозрительные'], ['control', 'Контроль: случайные из остальных'], ['человек', 'Добавлены вручную']].map(([k, t]) => {
     const g = C.cells.filter(c => c.source === k);
     return g.length ? `<h2>${t} <span class="dim">${g.length}</span></h2><div class="grid">${g.map(c =>
-      `<button class="tile ${c.mark ? 'm' + S.marks.indexOf(c.mark) : ''} ${sel === c.id ? 'sel' : ''}" data-cell="${c.id}" aria-label="Клетка ${c.id}, ${c.mark || 'без отметки'}"><img src="/cell/${C.id}/${c.id}" alt=""><i>${c.mark || '—'}</i></button>`).join('')}</div>` : ''
+      `<button class="tile ${c.mark ? 'm' + S.marks.indexOf(c.mark) : ''} ${sel === c.id ? 'sel' : ''}" data-cell="${c.id}" aria-label="Клетка ${c.id}, ${c.mark || 'без отметки'}${c.percent ? `, ${c.percent}%` : ''}"><img src="/cell/${C.id}/${c.id}" alt="">${c.percent ? `<em>${c.percent}%</em>` : ''}<i>${c.mark || '—'}</i></button>`).join('')}</div>` : ''
   }).join('');
+  const about = { 'показ': '<p class="note">Режим показа. Процент — оценка модели, что клетка изменена. Он настроен на снимках CRIC из Бразилии, для других лабораторий он может быть неверным. Это не вероятность болезни.</p>',
+    'местные': '<p class="dim">Процент появляется после вашей отметки: как часто в этой лаборатории похожие по оценке клетки отмечали как изменения или сомнительные.</p>' }[C.percents] || '';
   if (!tiles) return '<p>ИИ здесь не применялся. Просмотрите снимки и добавьте важные клетки.</p>';
   const bar = `<div class="prog" aria-hidden="true">${C.cells.map(c => c.mark ? `<i class="m${S.marks.indexOf(c.mark)}"></i>` : '<i></i>').join('')}</div><div class="dim">Отмечено ${C.cells.length - left} из ${C.cells.length}</div>`;
-  return bar + tiles + (open ? `<div class="bar marks">${S.marks.map((m, i) => `<button class="m${i}" data-mark="${m}" ${sel ? '' : 'disabled'}>${m}<kbd>${i + 1}</kbd></button>`).join('')}</div>
+  return about + bar + tiles + (open ? `<div class="bar marks">${S.marks.map((m, i) => `<button class="m${i}" data-mark="${m}" ${sel ? '' : 'disabled'}>${m}<kbd>${i + 1}</kbd></button>`).join('')}</div>
     <div class="bar"><button data-do="rest" ${left ? '' : 'disabled'}>Остальные просмотрены: норма (${left})</button><span class="dim">Стрелки: другая клетка. 1–4: отметка.</span></div>` : '');
 }
 
@@ -187,6 +190,13 @@ function one() {
   return h + `<details><summary>История случая (${C.log.length})</summary><div class="scroll"><table>${C.log.map(l => `<tr><td>${when(l.time)}<td>${esc(l.person)}<td>${esc(l.action)}<td>${esc(l.detail)}</tr>`).join('')}</table></div></details></section>`;
 }
 
+function calibration() {
+  const g = S.progress, c = S.settings.calibration, row = (t, k) => `<tr><td>${t}<td>${g[k]} из ${g.need[k]}<td>${g[k] >= g.need[k] ? 'хватает' : 'мало'}</tr>`;
+  return `<h2>Проценты</h2><p>${S.calibrated ? `Включены: ${when(c.time)}, случаев ${c.cases}, клеток ${c.cells}. Среднее расхождение с отметками ${(100 * c.error).toFixed(1).replace('.', ',')} п. п.`
+    : c ? 'Скрыты: после калибровки сменились модель или размер ядра. Откалибруйте заново.' : 'Скрыты, пока не проверены на готовых случаях вашей лаборатории.'}</p>
+  <table>${row('Готовые случаи', 'cases')}${row('Отмеченные клетки', 'cells')}${row('Изменения и сомнительные', 'changed')}${row('Норма и не клетки', 'normal')}</table>
+  <div class="bar"><button data-do="calibrate" ${g.ready ? '' : 'disabled'}>${c ? 'Откалибровать заново' : 'Проверить и включить проценты'}</button></div>`;
+}
 function quality() {
   const q = S.statistics, rows = (a, k) => a.map(d => `<tr><td>${esc(d[k])}<td>${d.n}</tr>`).join('') || '<tr><td class="dim">Пока нет</tr>';
   const stat = (t, [a, b]) => `<div class="stat">${b ? `<b>${Math.round(100 * a / b)}%</b>` : '<b class="none">нет данных</b>'}<div>${t}${b ? ` <span class="dim">${a} из ${b}</span><div class="meter"><i style="width:${100 * a / b}%"></i></div>` : ''}</div></div>`;
@@ -197,13 +207,16 @@ function quality() {
   ${stat('Расхождения при повторной проверке NILM', q.rescreen)}
   <div class="stat"><b>${q.added}</b><div>Изменённые клетки, которые люди добавили сами</div></div>
   <div class="two"><div><h2>Готовые случаи</h2><table>${rows(q.done, 'category')}</table></div><div><h2>Случаев за сегодня</h2><table>${rows(q.today, 'person')}</table></div></div>
-  <h2>Выгрузка отметок</h2><p>Файл нужен для местной проверки и калибровки. Сама модель на отметках не учится.</p>
+  ${calibration()}<h2>Выгрузка отметок</h2><p>Все отметки в одной таблице. Сама модель на отметках не учится.</p>
   <a class="btn" href="/export.csv">Скачать CSV</a><p class="dim">Модель: ${esc(S.model)}</p></section>`;
 }
 
 const settings = () => `<section><h1>Настройки лаборатории</h1><form id="settings"><label><span>Лаборатория</span><input name="lab" maxlength="120" value="${esc(draft.lab ?? S.settings.lab)}"></label>
   <label><span>Диаметр ядра нормальной клетки на ваших снимках, пикселей</span><input name="diameter" type="number" min="8" max="400" step="0.1" value="${esc(draft.diameter ?? S.settings.diameter)}"></label>
-  <label><span>Повторно проверять случайные NILM, % (не меньше 10)</span><input name="rescreen" type="number" min="10" max="100" required value="${esc(draft.rescreen ?? S.settings.rescreen)}"></label><button class="main">Сохранить</button></form>
+  <label><span>Повторно проверять случайные NILM, % (не меньше 10)</span><input name="rescreen" type="number" min="10" max="100" required value="${esc(draft.rescreen ?? S.settings.rescreen)}"></label><label><input type="checkbox" name="demo" ${draft.demo ?? S.settings.demo ? 'checked' : ''}>Режим показа: проценты видны сразу, без местной калибровки</label><button class="main">Сохранить</button></form>
+  <h2>Резервная копия</h2><p>База с заключениями копируется каждый день, хранятся 14 последних копий${S.copy ? `, последняя ${esc(S.copy)}` : ''}. Они лежат на этом же компьютере, поэтому раз в неделю сохраняйте полную копию со снимками на другой диск.</p>
+  <a class="btn" href="/backup.zip">Скачать полную копию</a>
+  <p class="dim">${S.known ? `Новые снимки сравниваются по цвету и контрасту с образцом: ${esc(S.known)}. Часть чужих снимков проверка пропускает, поэтому отсутствие предупреждения ничего не гарантирует.` : 'Проверка незнакомых снимков выключена: в папке моделей нет файла known.json.'}</p>
   <h2>Измерить размер ядра</h2><p>Загрузите снимок нормального мазка с вашего микроскопа и нажмите на 10 или больше нормальных ядер. После смены камеры или объектива измерьте заново.</p>
   <input type="file" id="scale" accept="image/*" aria-label="Снимок для измерения">
   <div class="bar"><span id="found"></span><button data-do="use" disabled>Использовать медиану</button></div><div class="view" id="sview" hidden><img id="sphoto" style="display:block" alt="Снимок для измерения"></div></section>`;
@@ -211,6 +224,7 @@ const settings = () => `<section><h1>Настройки лаборатории</
 function draw() {
   if (!$('#role').options.length) $('#role').innerHTML = S.roles.map(r => `<option>${r}`).join('');
   $('#nav').innerHTML = [['cases', 'Случаи'], ['quality', 'Контроль качества'], ['settings', 'Настройки']].map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('');
+  $("#demo").hidden = !S.settings.demo;
   const m = $('#main'); m.className = tab === 'cases' ? '' : 'wide';
   m.innerHTML = tab === 'cases' ? list() + (C ? one() : fresh()) : tab === 'quality' ? quality() : settings();
   clearTimeout(timer);
@@ -242,6 +256,7 @@ const actions = {
   add() { adding = !adding; draw() },
   use() { $('#settings').diameter.value = median(points).toFixed(1); say('Теперь нажмите «Сохранить»') },
   async analyse() { await api(`/api/cases/${C.id}/analyse`, {}); load(C.id) },
+  async calibrate() { const r = await get('/api/calibrate', {}); say(r.ok ? 'Проценты включены: ' + r.text : r.text, !r.ok); load() },
   async rest() {
     const ids = C.cells.filter(c => !c.mark).map(c => c.id);
     if (confirm(`Вы просмотрели все оставшиеся клетки (${ids.length}) и считаете их нормой?`)) { await api('/api/cells/mark', { ids, mark: 'норма' }); load(C.id) }
@@ -277,7 +292,7 @@ document.addEventListener('input', e => {
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, d = Object.fromEntries(new FormData(f));
   if (f.id === 'fresh') load((await get('/api/cases', { ...d, risk: f.risk.checked })).id);
-  if (f.id === 'settings') { await api('/api/settings', { ...d, diameter: d.diameter ? +d.diameter : null, rescreen: +d.rescreen }); points = []; say('Сохранено'); load() }
+  if (f.id === 'settings') { await api('/api/settings', { ...d, diameter: d.diameter ? +d.diameter : null, rescreen: +d.rescreen, demo: f.demo.checked }); points = []; say('Сохранено'); load() }
   if (f.id === 'sign') {
     const { status } = await get(`/api/cases/${C.id}/sign`, { ...d, glass: f.glass.checked });
     draft = {}; say(status === 'готов' ? 'Заключение готово' : 'Подписано. Дальше: ' + status); load(C.id);

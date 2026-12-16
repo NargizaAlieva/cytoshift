@@ -7,6 +7,7 @@ import html
 import io
 import re
 import traceback
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -14,14 +15,16 @@ from pathlib import Path
 import numpy as np
 import uvicorn
 from fastapi import FastAPI, Request
+from starlette.background import BackgroundTask
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from PIL import Image
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.prepare import CROP_PX, TARGET_NUC_PX, crop_square
 
+from . import backup, local
 from .engine import Engine, choose_cells, measure_diameter, read_image
-from .store import CATEGORIES, MARKS, OPEN, ROLES, Refused, Store, now
+from .store import CATEGORIES, MARKS, OPEN, ROLES, Refused, Store, now, same_scale
 
 PAGE = Path(__file__).parent / "page.html"
 SPECIMENS = ["обычный мазок", "жидкостная цитология"]
@@ -47,6 +50,7 @@ def png(rgb: np.ndarray, size: int | None = None) -> Response:
 
 def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
     (data / "fields").mkdir(parents=True, exist_ok=True)
+    backup.daily(data)
     store, worker, scale_photo = Store(data / "lab.db"), ThreadPoolExecutor(1), {}
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -93,8 +97,12 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
         try:
             cells, info = [], {}
             for f in store.case(case_id)["fields"]:
-                found, notes = engine.field(pixels(f["id"]), diameter, f["format"])
-                info[f["id"]] = (len(found), notes)
+                found, notes, look = engine.inspect(pixels(f["id"]), diameter, f["format"])
+                ref = familiar(diameter)
+                strange = bool(look and ref and local.distance(look, ref) > ref["limit"])
+                if strange:
+                    notes.insert(0, "Снимок не похож на знакомые по цвету или контрасту. Подсказкам ИИ здесь доверять нельзя")
+                info[f["id"]] = (len(found), notes, look, strange)
                 cells += [dict(c, field_id=f["id"]) for c in found]
             need(cells, "На снимках не найдено ни одного ядра")
             store.finish_analysis(case_id, who, info, choose_cells(cells, case_id))
@@ -103,13 +111,44 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
             known = isinstance(e, (Refused, ValueError))
             store.set_status(case_id, "новый", who, str(e) if known else "Ошибка анализа, подробности в окне программы")
 
+    def calibration(diameter) -> dict | None:
+        cal = store.settings()["calibration"]
+        return cal if cal and cal["model"] == engine.version and same_scale(cal["diameter"], diameter) else None
+
+    def familiar(diameter) -> dict | None:
+        return (calibration(diameter) or {}).get("look") or engine.known
+
+    def show_percents(c: dict) -> dict:
+        demo, cal = store.settings()["demo"], calibration(c["diameter"]) if c["model"] == engine.version else None
+        strange = {f["id"] for f in c["fields"] if f["strange"]}
+        c["percents"] = "показ" if demo and c["model"] else "местные" if cal else ""
+        for k in c["cells"]:
+            p = k.pop("p")
+            if p is None or not c["percents"]:
+                continue
+            if demo:
+                k["percent"] = int(np.clip(round(100 * p), 1, 99))
+            elif k["mark"] and k["field_id"] not in strange:
+                k["percent"] = local.percent(p, cal)
+        return c
+
     @app.get("/")
     def page():
         return FileResponse(PAGE, media_type="text/html; charset=utf-8")
 
     @app.get("/api/state")
     def state():
-        return dict(cases=store.cases(), settings=store.settings(), model=engine.version, categories=CATEGORIES, marks=MARKS,
+        try:
+            backup.daily(data)
+        except Exception:
+            traceback.print_exc()
+        s = store.settings()
+        own = (calibration(s["diameter"]) or {}).get("look")
+        if s["calibration"]:
+            s["calibration"].pop("look")
+        copies = sorted((data / "backups").glob("lab-*.db"))
+        return dict(cases=store.cases(), settings=s, progress=local.progress(store.local_marks(engine.version, s["diameter"])),
+                    calibrated=bool(calibration(s["diameter"])), known="снимки вашей лаборатории" if own else "CRIC, Бразилия" if engine.known else "", copy=copies[-1].stem[4:] if copies else "", model=engine.version, categories=CATEGORIES, marks=MARKS,
                     roles=ROLES, open=OPEN, specimens=SPECIMENS, statistics=store.statistics())
 
     @app.post("/api/settings")
@@ -117,8 +156,31 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
         diameter, rescreen = d.get("diameter"), d.get("rescreen")
         need(diameter is None or 8 <= diameter <= 400, "Диаметр ядра должен быть от 8 до 400 пикселей")
         need(isinstance(rescreen, int) and 10 <= rescreen <= 100, "Доля повторной проверки должна быть от 10 до 100%")
-        store.save_settings(person(d.get("person")), dict(lab=str(d.get("lab", "")).strip()[:120], diameter=diameter, rescreen=rescreen))
+        store.save_settings(person(d.get("person")), dict(lab=str(d.get("lab", "")).strip()[:120], diameter=diameter, rescreen=rescreen,
+                                                           demo=bool(d.get("demo"))))
         return {}
+
+    @app.post("/api/calibrate")
+    def calibrate(d: dict):
+        who, diameter = person(d.get("person")), store.settings()["diameter"]
+        cells = store.local_marks(engine.version, diameter)
+        need(local.progress(cells)["ready"], "Для калибровки пока мало отметок")
+        cal, text = local.calibrate(cells)
+        if cal:
+            looks = store.local_looks([c["case_id"] for c in cells])
+            cal |= dict(model=engine.version, diameter=diameter, time=now(),
+                        look=local.fit_look(looks) if len(looks) >= local.MIN_FIELDS else None)
+            text = f"случаев {cal['cases']}, клеток {cal['cells']}, расхождение {100 * cal['error']:.1f} п. п."
+        store.save_calibration(who, cal, text)
+        return dict(ok=bool(cal), text=text)
+
+    @app.get("/backup.zip")
+    def full_copy():
+        (data / "backups").mkdir(exist_ok=True)
+        path = data / "backups" / f"full-{uuid.uuid4().hex}.zip"
+        backup.full(data, path)
+        return FileResponse(path, media_type="application/zip", filename=f"cytoshift-{now()[:10]}.zip",
+                            background=BackgroundTask(path.unlink, missing_ok=True))
 
     @app.post("/api/scale/photo")
     async def scale_image(request: Request):
@@ -167,7 +229,7 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
 
     @app.get("/api/cases/{case_id}")
     def case(case_id: int):
-        return store.case(case_id)
+        return show_percents(store.case(case_id))
 
     @app.post("/api/cells/mark")
     def mark(d: dict):
@@ -253,7 +315,12 @@ def main() -> None:
     ap.add_argument("--data", default="lab_data")
     ap.add_argument("--port", type=int, default=7870)
     ap.add_argument("--any-host", action="store_true", help="только для Colab")
+    ap.add_argument("--restore", metavar="ФАЙЛ.zip", help="восстановить резервную копию в пустую папку --data")
     a = ap.parse_args()
+    if a.restore:
+        Path(a.data).mkdir(parents=True, exist_ok=True)
+        print(f"Восстановлено в {a.data}, снимков: {backup.restore(Path(a.restore), Path(a.data))}")
+        return
     if not Path(a.models, "demo.json").exists():
         raise SystemExit(f"Нет моделей в папке {a.models}. Скопируйте туда CytoShift/demo/models с Google Drive.")
     print("Загружаю модели…", flush=True)
