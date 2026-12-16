@@ -57,7 +57,7 @@ MyDrive/CytoShift/
 ```
 CytoShift/
 ├── configs/      # настройки экспериментов (YAML)
-├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 11_lbc, 11b_lbc_nuclei, 12_demo, 13_lab
+├── notebooks/    # 01_setup_and_data_check, 02_prepare, 03_split_and_eda, 04_train, 05_transfer, 06_color_resnet, 07_seeds, 08_calibration, 09_referral, 10_errors, 11_lbc, 11b_lbc_nuclei, 12_demo, 13_lab, 14_improve
 ├── src/
 │   ├── check_data.py  # проверка количества файлов (день 1)
 │   ├── stage.py       # распаковка данных с Drive на локальный диск Colab
@@ -67,7 +67,8 @@ CytoShift/
 │   ├── train.py       # обучение (дни 4, 6, 7)
 │   ├── evaluate.py    # метрики, bootstrap, калибровка, направление (дни 5, 8, 9)
 │   ├── explain.py     # Grad-CAM, проверка «ядро или фон» (день 10)
-│   └── lbc.py         # поиск ядер и оценка Mendeley LBC по снимкам (день 11)
+│   ├── lbc.py         # поиск ядер и оценка Mendeley LBC по снимкам (день 11)
+│   └── improve.py     # подстройка под новую лабораторию, дообучение на местных клетках
 ├── app.py        # демо на Gradio (день 12)
 ├── lab/          # рабочее место цитолога: снимки → галерея → заключение → отчёт
 ├── demo/         # README и зависимости для Hugging Face Spaces
@@ -80,7 +81,7 @@ CytoShift/
 
 1. Откройте `notebooks/01_setup_and_data_check.ipynb` в Colab.
 2. Подключите Google Drive и проверьте данные.
-3. Запускайте остальные ноутбуки по порядку номеров. GPU нужен для 03, 04, 06, 07, 10 и для ответов моделей в 11.
+3. Запускайте остальные ноутбуки по порядку номеров. GPU нужен для 03, 04, 06, 07, 10, 14 и для ответов моделей в 11.
 
 ## Рабочее место цитолога
 
@@ -120,6 +121,7 @@ uv run --no-project --python 3.12 --with-requirements lab/requirements.txt pytho
 - [x] День 11. Mendeley LBC (RQ5)
 - [x] Дополнительный день. Проверка на нормальных ядрах LBC
 - [x] День 12. Демо на Gradio (временная ссылка из Colab)
-- [ ] Дополнительный день. Рабочее место цитолога: проверка галереи на тесте CRIC
+- [x] Дополнительный день. Рабочее место цитолога: проверка галереи на тесте CRIC
+- [ ] Дополнительный день. Улучшение переноса: подстройка без меток, дообучение на местных клетках
 - [ ] День 13. Статья
 - [ ] День 14. Проверка, слайды, защита
