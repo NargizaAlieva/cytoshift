@@ -68,6 +68,8 @@ def finetune(model, crops: torch.Tensor, labels, cfg: dict, device: str, lr: flo
         loss = F.binary_cross_entropy_with_logits(z.float(), y[idx].to(device))
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
+        scaler.unscale_(opt)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(opt)
         scaler.update()
         sched.step()
