@@ -66,21 +66,31 @@ def check_quality(scaled: np.ndarray, fmt: str, nuclei: np.ndarray) -> list[str]
 
 class Engine:
     def __init__(self, folder: str | Path):
-        folder = Path(folder)
+        self.folder = folder = Path(folder)
         self.settings = json.loads((folder / "demo.json").read_text(encoding="utf-8"))[RUN]
         digest = hashlib.sha256(json.dumps(self.settings, sort_keys=True).encode())
         for f in self.settings["files"]:
             digest.update((folder / f).read_bytes())
-        self.version = f"effb0-{RUN}-{digest.hexdigest()[:10]}"
+        self.base = self.version = f"effb0-{RUN}-{digest.hexdigest()[:10]}"
         known = folder / "known.json"
         self.known = json.loads(known.read_text(encoding="utf-8")) if known.exists() else None
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.models = [load_checkpoint(folder / f, self.device) for f in self.settings["files"]]
+        self.use(None)
+
+    def use(self, tuned: Path | None) -> None:
+        info = json.loads((tuned / "info.json").read_text(encoding="utf-8")) if tuned else self.settings
+        self.models = [load_checkpoint((tuned or self.folder) / f, self.device) for f in info["files"]]
+        self.temperature, self.version = info["temperature"], info["version"] if tuned else self.base
+        self.look = info.get("look") if tuned else None
+
+    @property
+    def files(self) -> list[Path]:
+        return [self.folder / f for f in self.settings["files"]]
 
     def score(self, crops: list[np.ndarray]) -> np.ndarray:
         x = torch.from_numpy(np.stack(crops)).permute(0, 3, 1, 2)
         logits = [predict(m, x, ck["cfg"], self.device, batch_size=32) / t
-                  for (m, ck), t in zip(self.models, self.settings["temperature"])]
+                  for (m, ck), t in zip(self.models, self.temperature)]
         return sigmoid(ensemble_logit(logits))
 
     def field(self, rgb: np.ndarray, diameter: float, fmt: str) -> tuple[list[dict], list[str]]:
@@ -99,6 +109,12 @@ class Engine:
         p = self.score(crops)
         cells = [dict(x=float(x / scale), y=float(y / scale), p=float(q)) for (x, y, _), q in zip(found, p)]
         return cells, notes, describe(crops)
+
+
+def cut_cells(rgb: np.ndarray, diameter: float, points: list[tuple[float, float]]) -> list[np.ndarray]:
+    scale = TARGET_NUC_PX / diameter
+    scaled = resize(rgb, scale)
+    return [crop_square(scaled, x * scale, y * scale, CROP_PX)[0] for x, y in points]
 
 
 def choose_cells(cells: list[dict], seed: int) -> list[dict]:

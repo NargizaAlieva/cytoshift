@@ -43,7 +43,7 @@ def pick_local(pool: pd.DataFrame, n: int, seed: int) -> np.ndarray:
 
 
 def finetune(model, crops: torch.Tensor, labels, cfg: dict, device: str, lr: float, steps: int = 200,
-             batch_size: int = 32, freeze_bn: bool = True, seed: int = 0):
+             batch_size: int = 32, freeze_bn: bool = True, seed: int = 0, on_step=None):
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     y = torch.tensor(np.asarray(labels), dtype=torch.float32)
@@ -73,4 +73,6 @@ def finetune(model, crops: torch.Tensor, labels, cfg: dict, device: str, lr: flo
         scaler.step(opt)
         scaler.update()
         sched.step()
+        if on_step:
+            on_step()
     return model.eval()

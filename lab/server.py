@@ -6,6 +6,8 @@ import hashlib
 import html
 import io
 import re
+import shutil
+import time
 import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -22,8 +24,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.prepare import CROP_PX, TARGET_NUC_PX, crop_square
 
-from . import backup, local
-from .engine import Engine, choose_cells, measure_diameter, read_image
+from . import backup, local, tune
+from .engine import Engine, choose_cells, cut_cells, measure_diameter, read_image
 from .store import CATEGORIES, MARKS, OPEN, ROLES, Refused, Store, now, same_scale
 
 PAGE = Path(__file__).parent / "page.html"
@@ -52,6 +54,13 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
     (data / "fields").mkdir(parents=True, exist_ok=True)
     backup.daily(data)
     store, worker, scale_photo = Store(data / "lab.db"), ThreadPoolExecutor(1), {}
+    trainer, job, tuned = ThreadPoolExecutor(1), dict(on=False, stop=False, error=""), data / "models"
+    if store.settings()["model"]:
+        try:
+            engine.use(tuned / store.settings()["model"])
+        except Exception:
+            traceback.print_exc()
+            print("Подстроенная модель не загрузилась, работает исходная", flush=True)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.exception_handler(Refused)
@@ -116,7 +125,7 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
         return cal if cal and cal["model"] == engine.version and same_scale(cal["diameter"], diameter) else None
 
     def familiar(diameter) -> dict | None:
-        return (calibration(diameter) or {}).get("look") or engine.known
+        return (calibration(diameter) or {}).get("look") or engine.look or engine.known
 
     def show_percents(c: dict) -> dict:
         demo, cal = store.settings()["demo"], calibration(c["diameter"]) if c["model"] == engine.version else None
@@ -143,12 +152,14 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
         except Exception:
             traceback.print_exc()
         s = store.settings()
-        own = (calibration(s["diameter"]) or {}).get("look")
+        own = (calibration(s["diameter"]) or {}).get("look") or engine.look
+        s.pop("split")
         if s["calibration"]:
             s["calibration"].pop("look")
         copies = sorted((data / "backups").glob("lab-*.db"))
         return dict(cases=store.cases(), settings=s, progress=local.progress(store.local_marks(engine.version, s["diameter"])),
-                    calibrated=bool(calibration(s["diameter"])), known="снимки вашей лаборатории" if own else "CRIC, Бразилия" if engine.known else "", copy=copies[-1].stem[4:] if copies else "", model=engine.version, categories=CATEGORIES, marks=MARKS,
+                    calibrated=bool(calibration(s["diameter"])), known="снимки вашей лаборатории" if own else "CRIC, Бразилия" if engine.known else "", copy=copies[-1].stem[4:] if copies else "",
+                    tune=dict(tune.progress(store.tune_marks(s["diameter"])), **job), tuned=engine.version != engine.base, model=engine.version, categories=CATEGORIES, marks=MARKS,
                     roles=ROLES, open=OPEN, specimens=SPECIMENS, statistics=store.statistics())
 
     @app.post("/api/settings")
@@ -171,8 +182,80 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
             cal |= dict(model=engine.version, diameter=diameter, time=now(),
                         look=local.fit_look(looks) if len(looks) >= local.MIN_FIELDS else None)
             text = f"случаев {cal['cases']}, клеток {cal['cells']}, расхождение {100 * cal['error']:.1f} п. п."
-        store.save_calibration(who, cal, text)
+        store.save_result(who, "калибровка", text, calibration=cal)
         return dict(ok=bool(cal), text=text)
+
+    def train(who: str, cells: list[dict], parts: dict, diameter: float) -> None:
+        out = tuned / "new"
+
+        def tick():
+            job["step"] += 1
+            if job["stop"]:
+                raise tune.Cancelled
+
+        try:
+            crops = []
+            for fid in dict.fromkeys(c["field_id"] for c in cells):
+                g = [c for c in cells if c["field_id"] == fid]
+                crops += cut_cells(pixels(fid), g[0]["diameter"], [c["xy"] for c in g])
+            crops, y = np.stack(crops), np.array([c["y"] for c in cells])
+            case = np.array([c["case_id"] for c in cells])
+            test = np.isin(case, parts["test"])
+            before = worker.submit(engine.score, list(crops[test])).result()
+            r = tune.run(engine.files, crops, y, test, engine.device, out, tick)
+            score = tune.compare(y[test], before, r.pop("p"), case[test])
+            looks = store.local_looks(list(set(case.tolist())))
+            version = tune.save(out, tuned, engine.base, r | dict(look=local.fit_look(looks) if len(looks) >= local.MIN_FIELDS else None))
+            result = dict(score, version=version, ok=score["low"] > 0 and score["after"] - score["before"] >= tune.MIN_GAIN, compared=engine.version, diameter=diameter, time=now(), train=int((~test).sum()),
+                          test=int(test.sum()), test_cases=len(np.unique(case[test])))
+            store.save_result(who, "подстройка", f"{version}: AUC {score['before']:.3f} → {score['after']:.3f}", tuning=result)
+            for old in tuned.glob("*-lab-*"):
+                if old.name not in (version, engine.version):
+                    shutil.rmtree(old, ignore_errors=True)
+        except tune.Cancelled:
+            job["error"] = "Подстройка остановлена"
+        except Exception as e:
+            traceback.print_exc()
+            job["error"] = str(e) if isinstance(e, (Refused, ValueError)) else "Ошибка подстройки, подробности в окне программы"
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+            job["on"] = False
+
+    @app.post("/api/tune")
+    def start_tuning(d: dict):
+        who, s = person(d.get("person")), store.settings()
+        need(not job["on"], "Подстройка уже идёт")
+        cells = store.tune_marks(s["diameter"])
+        need(tune.progress(cells)["ready"], "Для подстройки пока мало отметок")
+        parts = tune.split_cases(cells, s["split"])
+        for k in ("train", "test"):
+            y = [c["y"] for c in cells if c["case_id"] in parts[k]]
+            need(min(sum(y), len(y) - sum(y)) >= tune.MIN_TEST, "Изменённые клетки собраны в слишком малом числе случаев. Нужны ещё случаи")
+        job.update(on=True, stop=False, error="", step=0, total=tune.STEPS * len(engine.files), began=time.time())
+        store.save_result(who, "подстройка начата", f"клеток {len(cells)}", split=parts)
+        trainer.submit(train, who, cells, parts, s["diameter"])
+        return {}
+
+    @app.post("/api/tune/stop")
+    def stop_tuning(d: dict):
+        person(d.get("person"))
+        job["stop"] = True
+        return {}
+
+    @app.post("/api/model")
+    def choose_model(d: dict):
+        who, s = person(d.get("person")), store.settings()
+        need(not job["on"], "Дождитесь конца подстройки")
+        need(all(c["status"] != "анализ" for c in store.cases()), "Дождитесь конца анализа")
+        version = None
+        if d.get("tuned"):
+            r = s["tuning"]
+            need(r and r["ok"] and (tuned / r["version"]).exists(), "Нет новой модели, которая прошла проверку")
+            need(same_scale(r["diameter"], s["diameter"]), "После подстройки сменился размер ядра. Подстройте модель заново")
+            version = r["version"]
+        worker.submit(engine.use, tuned / version if version else None).result()
+        store.save_result(who, "модель", engine.version, model=version)
+        return dict(model=engine.version)
 
     @app.get("/backup.zip")
     def full_copy():

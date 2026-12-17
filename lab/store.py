@@ -13,7 +13,7 @@ CATEGORIES = ["NILM", "ASC-US", "LSIL", "ASC-H", "HSIL", "SCC", "AGC", UNSAT]
 MARKS = ["норма", "изменения", "сомнительно", "не клетка"]
 ROLES = ["цитолог", "врач"]
 OPEN = ("на просмотре", "у врача", "повторная проверка")
-DEFAULTS = dict(lab="", diameter=None, rescreen=10, demo=False, calibration=None)
+DEFAULTS = dict(lab="", diameter=None, rescreen=10, demo=False, calibration=None, tuning=None, split=None, model=None)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -89,10 +89,17 @@ class Store:
                 db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (k, json.dumps(v, ensure_ascii=False)))
             self.note(db, None, person, "настройки", json.dumps(values, ensure_ascii=False))
 
-    def save_calibration(self, person: str, cal: dict | None, text: str) -> None:
+    def save_result(self, person: str, action: str, text: str, **values) -> None:
         with self.open() as db:
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('calibration', ?)", (json.dumps(cal, ensure_ascii=False),))
-            self.note(db, None, person, "калибровка", text)
+            for k, v in values.items():
+                db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (k, json.dumps(v, ensure_ascii=False)))
+            self.note(db, None, person, action, text)
+
+    def tune_marks(self, diameter: float | None) -> list[dict]:
+        rows = self.rows("SELECT k.case_id, k.field_id, k.x, k.y AS top, k.mark, c.diameter FROM cells k JOIN cases c ON c.id = k.case_id "
+                         "WHERE c.status = 'готов' AND c.model IS NOT NULL AND k.mark IN ('норма', 'изменения') ORDER BY k.field_id, k.id")
+        return [dict(case_id=r["case_id"], field_id=r["field_id"], xy=(r["x"], r["top"]), diameter=r["diameter"], y=int(r["mark"] == "изменения"))
+                for r in rows if same_scale(r["diameter"], diameter)]
 
     def local_marks(self, model: str, diameter: float | None) -> list[dict]:
         rows = self.rows("SELECT k.case_id, k.p, k.mark, c.diameter FROM cells k JOIN cases c ON c.id = k.case_id "

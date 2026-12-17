@@ -149,7 +149,7 @@ function gallery(open) {
     return g.length ? `<h2>${t} <span class="dim">${g.length}</span></h2><div class="grid">${g.map(c =>
       `<button class="tile ${c.mark ? 'm' + S.marks.indexOf(c.mark) : ''} ${sel === c.id ? 'sel' : ''}" data-cell="${c.id}" aria-label="Клетка ${c.id}, ${c.mark || 'без отметки'}${c.percent ? `, ${c.percent}%` : ''}"><img src="/cell/${C.id}/${c.id}" alt="">${c.percent ? `<em>${c.percent}%</em>` : ''}<i>${c.mark || '—'}</i></button>`).join('')}</div>` : ''
   }).join('');
-  const about = { 'показ': '<p class="note">Режим показа. Процент — оценка модели, что клетка изменена. Он настроен на снимках CRIC из Бразилии, для других лабораторий он может быть неверным. Это не вероятность болезни.</p>',
+  const about = { 'показ': `<p class="note">Режим показа. Процент — оценка модели, что клетка изменена. ${C.model?.includes('-lab-') ? 'Он настроен на проверочных случаях этой лаборатории.' : 'Он настроен на снимках CRIC из Бразилии, для других лабораторий он может быть неверным.'} Это не вероятность болезни.</p>`,
     'местные': '<p class="dim">Процент появляется после вашей отметки: как часто в этой лаборатории похожие по оценке клетки отмечали как изменения или сомнительные.</p>' }[C.percents] || '';
   if (!tiles) return '<p>ИИ здесь не применялся. Просмотрите снимки и добавьте важные клетки.</p>';
   const bar = `<div class="prog" aria-hidden="true">${C.cells.map(c => c.mark ? `<i class="m${S.marks.indexOf(c.mark)}"></i>` : '<i></i>').join('')}</div><div class="dim">Отмечено ${C.cells.length - left} из ${C.cells.length}</div>`;
@@ -190,9 +190,26 @@ function one() {
   return h + `<details><summary>История случая (${C.log.length})</summary><div class="scroll"><table>${C.log.map(l => `<tr><td>${when(l.time)}<td>${esc(l.person)}<td>${esc(l.action)}<td>${esc(l.detail)}</tr>`).join('')}</table></div></details></section>`;
 }
 
+const comma = (x, n) => x.toFixed(n).replace('.', ',');
+const need = g => { const row = (t, k) => `<tr><td>${t}<td>${g[k]} из ${g.need[k]}<td>${g[k] >= g.need[k] ? 'хватает' : 'мало'}</tr>`; return row };
+function tuning() {
+  const g = S.tune, r = S.settings.tuning, row = need(g), used = r && S.model === r.version;
+  let h = `<h2>Подстройка под лабораторию</h2><p>Сейчас работает ${S.tuned ? 'модель, подстроенная под вашу лабораторию' : 'исходная модель, обученная в Бразилии'}. Подстройка дообучает её на клетках из готовых случаев. Часть случаев не участвует в обучении, на них новая модель сравнивается с текущей.</p>`;
+  if (g.on) {
+    const left = g.step > 5 ? Math.ceil((Date.now() / 1000 - g.began) / g.step * (g.total - g.step) / 60) : 0;
+    return h + `<div class="meter"><i style="width:${100 * g.step / g.total}%"></i></div><p>Шаг ${g.step} из ${g.total}${left ? `, осталось примерно ${left} мин` : ''}. Можно продолжать работу, но не закрывайте программу.</p><button data-do="stopTune">Остановить</button>`;
+  }
+  if (g.error) h += `<p class="note">${esc(g.error)}</p>`;
+  h += `<table>${row('Готовые случаи', 'cases')}${row('Клетки с отметкой «норма» или «изменения»', 'cells')}${row('Изменения', 'changed')}${row('Норма', 'normal')}</table>`;
+  if (r) h += `<p>Последняя подстройка: ${when(r.time)}, обучение на ${r.train} клетках, проверка на ${r.test} клетках из ${r.test_cases} других случаев.</p>
+    <table><tr><td>AUC прежней модели (${r.compared.includes('-lab-') ? 'подстроенной раньше' : 'исходной'})<td>${comma(r.before, 3)}</tr><tr><td>AUC новой модели<td>${comma(r.after, 3)}</tr><tr><td>Разница, 95% интервал<td>от ${comma(r.low, 3)} до ${comma(r.high, 3)}</tr></table>
+    ${used ? '' : r.ok ? '<p>Новая модель лучше отделяет изменённые клетки от нормальных.</p>' : '<p class="note">Заметного улучшения нет, новую модель включить нельзя. Если данных мало, соберите больше случаев.</p>'}`;
+  return h + `<div class="bar">${r?.ok && !used ? '<button class="main" data-do="useTuned">Включить новую модель</button>' : ''}<button data-do="tune" ${g.ready ? '' : 'disabled'}>${r ? 'Подстроить заново' : 'Подстроить модель'}</button>${S.tuned ? '<button data-do="useBase">Вернуть исходную</button>' : ''}</div>
+    <p class="dim">Без видеокарты это занимает около получаса. После смены модели проценты нужно откалибровать заново.</p>`;
+}
 function calibration() {
-  const g = S.progress, c = S.settings.calibration, row = (t, k) => `<tr><td>${t}<td>${g[k]} из ${g.need[k]}<td>${g[k] >= g.need[k] ? 'хватает' : 'мало'}</tr>`;
-  return `<h2>Проценты</h2><p>${S.calibrated ? `Включены: ${when(c.time)}, случаев ${c.cases}, клеток ${c.cells}. Среднее расхождение с отметками ${(100 * c.error).toFixed(1).replace('.', ',')} п. п.`
+  const g = S.progress, c = S.settings.calibration, row = need(g);
+  return `<h2>Проценты</h2><p>${S.calibrated ? `Включены: ${when(c.time)}, случаев ${c.cases}, клеток ${c.cells}. Среднее расхождение с отметками ${comma(100 * c.error, 1)} п. п.`
     : c ? 'Скрыты: после калибровки сменились модель или размер ядра. Откалибруйте заново.' : 'Скрыты, пока не проверены на готовых случаях вашей лаборатории.'}</p>
   <table>${row('Готовые случаи', 'cases')}${row('Отмеченные клетки', 'cells')}${row('Изменения и сомнительные', 'changed')}${row('Норма и не клетки', 'normal')}</table>
   <div class="bar"><button data-do="calibrate" ${g.ready ? '' : 'disabled'}>${c ? 'Откалибровать заново' : 'Проверить и включить проценты'}</button></div>`;
@@ -207,7 +224,7 @@ function quality() {
   ${stat('Расхождения при повторной проверке NILM', q.rescreen)}
   <div class="stat"><b>${q.added}</b><div>Изменённые клетки, которые люди добавили сами</div></div>
   <div class="two"><div><h2>Готовые случаи</h2><table>${rows(q.done, 'category')}</table></div><div><h2>Случаев за сегодня</h2><table>${rows(q.today, 'person')}</table></div></div>
-  ${calibration()}<h2>Выгрузка отметок</h2><p>Все отметки в одной таблице. Сама модель на отметках не учится.</p>
+  ${tuning()}${calibration()}<h2>Выгрузка отметок</h2><p>Все отметки в одной таблице. Сама модель на отметках не учится, пока вы не запустите подстройку.</p>
   <a class="btn" href="/export.csv">Скачать CSV</a><p class="dim">Модель: ${esc(S.model)}</p></section>`;
 }
 
@@ -229,6 +246,7 @@ function draw() {
   m.innerHTML = tab === 'cases' ? list() + (C ? one() : fresh()) : tab === 'quality' ? quality() : settings();
   clearTimeout(timer);
   if (tab === 'cases' && C?.status === 'анализ') timer = setTimeout(() => load(C.id), 1500);
+  if (tab === 'quality' && S.tune.on) timer = setTimeout(load, 5000);
   place();
 }
 function place() {
@@ -256,6 +274,10 @@ const actions = {
   add() { adding = !adding; draw() },
   use() { $('#settings').diameter.value = median(points).toFixed(1); say('Теперь нажмите «Сохранить»') },
   async analyse() { await api(`/api/cases/${C.id}/analyse`, {}); load(C.id) },
+  async tune() { if (confirm('Запустить подстройку? Без видеокарты это около получаса. Программу нельзя закрывать.')) { await api('/api/tune', {}); load() } },
+  async stopTune() { await api('/api/tune/stop', {}); say('Останавливаю…'); setTimeout(load, 4000) },
+  async useTuned() { if (confirm('Новые случаи будет оценивать подстроенная модель. Проценты скроются до новой калибровки. Включить?')) { await api('/api/model', { tuned: true }); say('Новая модель включена'); load() } },
+  async useBase() { if (confirm('Вернуть исходную модель?')) { await api('/api/model', {}); say('Работает исходная модель'); load() } },
   async calibrate() { const r = await get('/api/calibrate', {}); say(r.ok ? 'Проценты включены: ' + r.text : r.text, !r.ok); load() },
   async rest() {
     const ids = C.cells.filter(c => !c.mark).map(c => c.id);
