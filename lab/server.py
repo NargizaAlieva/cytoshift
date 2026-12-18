@@ -26,10 +26,9 @@ from src.prepare import CROP_PX, TARGET_NUC_PX, crop_square
 
 from . import backup, local, tune
 from .engine import Engine, choose_cells, cut_cells, measure_diameter, read_image
-from .store import CATEGORIES, MARKS, OPEN, ROLES, Refused, Store, now, same_scale
+from .store import CATEGORIES, MARKS, OPEN, ROLES, SPECIMENS, Refused, Store, now, same_scale
 
 PAGE = Path(__file__).parent / "page.html"
-SPECIMENS = ["обычный мазок", "жидкостная цитология"]
 MAX_UPLOAD = 130 * 2**20
 REPORT_CSS = """body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;max-width:800px;margin:32px auto;padding:0 20px;color:#17222d}
 h1{font-size:22px;margin:0}h2{font-size:16px}.result{font-size:26px;font-weight:650;margin:20px 0}table{border-collapse:collapse;width:100%}
@@ -50,7 +49,7 @@ def png(rgb: np.ndarray, size: int | None = None) -> Response:
     return Response(buf.getvalue(), media_type="image/png")
 
 
-def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
+def create_app(data: Path, engine, hosts: list[str], lbc=None) -> FastAPI:
     (data / "fields").mkdir(parents=True, exist_ok=True)
     backup.daily(data)
     store, worker, scale_photo = Store(data / "lab.db"), ThreadPoolExecutor(1), {}
@@ -102,12 +101,14 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
         except Exception:
             raise Refused("Файл не открывается. Подходят PNG, TIFF, BMP и JPEG")
 
-    def analyse(case_id: int, who: str, diameter: float) -> None:
+    readers = {SPECIMENS[0]: (engine, "diameter")} | ({SPECIMENS[1]: (lbc, "diameter_lbc")} if lbc else {})
+
+    def analyse(case_id: int, who: str, diameter: float, reader) -> None:
         try:
             cells, info = [], {}
             for f in store.case(case_id)["fields"]:
-                found, notes, look = engine.inspect(pixels(f["id"]), diameter, f["format"])
-                ref = familiar(diameter)
+                found, notes, look = reader.inspect(pixels(f["id"]), diameter, f["format"])
+                ref = familiar(diameter) if reader is engine else reader.known
                 strange = bool(look and ref and local.distance(look, ref) > ref["limit"])
                 if strange:
                     notes.insert(0, "Снимок не похож на знакомые по цвету или контрасту. Подсказкам ИИ здесь доверять нельзя")
@@ -130,7 +131,7 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
     def show_percents(c: dict) -> dict:
         demo, cal = store.settings()["demo"], calibration(c["diameter"]) if c["model"] == engine.version else None
         strange = {f["id"] for f in c["fields"] if f["strange"]}
-        c["percents"] = "показ" if demo and c["model"] else "местные" if cal else ""
+        c["percents"] = "" if c["specimen"] != SPECIMENS[0] else "показ" if demo and c["model"] else "местные" if cal else ""
         for k in c["cells"]:
             p = k.pop("p")
             if p is None or not c["percents"]:
@@ -160,14 +161,14 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
         return dict(cases=store.cases(), settings=s, progress=local.progress(store.local_marks(engine.version, s["diameter"])),
                     calibrated=bool(calibration(s["diameter"])), known="снимки вашей лаборатории" if own else "CRIC, Бразилия" if engine.known else "", copy=copies[-1].stem[4:] if copies else "",
                     tune=dict(tune.progress(store.tune_marks(s["diameter"])), **job), tuned=engine.version != engine.base, model=engine.version, categories=CATEGORIES, marks=MARKS,
-                    roles=ROLES, open=OPEN, specimens=SPECIMENS, statistics=store.statistics())
+                    roles=ROLES, open=OPEN, specimens=SPECIMENS, ai=list(readers), lbc=lbc.version if lbc else "", statistics=store.statistics())
 
     @app.post("/api/settings")
     def settings(d: dict):
-        diameter, rescreen = d.get("diameter"), d.get("rescreen")
-        need(diameter is None or 8 <= diameter <= 400, "Диаметр ядра должен быть от 8 до 400 пикселей")
+        diameter, diameter_lbc, rescreen = d.get("diameter"), d.get("diameter_lbc"), d.get("rescreen")
+        need(all(v is None or 8 <= v <= 400 for v in (diameter, diameter_lbc)), "Диаметр ядра должен быть от 8 до 400 пикселей")
         need(isinstance(rescreen, int) and 10 <= rescreen <= 100, "Доля повторной проверки должна быть от 10 до 100%")
-        store.save_settings(person(d.get("person")), dict(lab=str(d.get("lab", "")).strip()[:120], diameter=diameter, rescreen=rescreen,
+        store.save_settings(person(d.get("person")), dict(lab=str(d.get("lab", "")).strip()[:120], diameter=diameter, diameter_lbc=diameter_lbc, rescreen=rescreen,
                                                            demo=bool(d.get("demo"))))
         return {}
 
@@ -207,7 +208,7 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
             looks = store.local_looks(list(set(case.tolist())))
             version = tune.save(out, tuned, engine.base, r | dict(look=local.fit_look(looks) if len(looks) >= local.MIN_FIELDS else None))
             result = dict(score, version=version, ok=score["low"] > 0 and score["after"] - score["before"] >= tune.MIN_GAIN, compared=engine.version, diameter=diameter, time=now(), train=int((~test).sum()),
-                          test=int(test.sum()), test_cases=len(np.unique(case[test])))
+                          test=int(test.sum()), test_changed=int(y[test].sum()), test_cases=len(np.unique(case[test])))
             store.save_result(who, "подстройка", f"{version}: AUC {score['before']:.3f} → {score['after']:.3f}", tuning=result)
             for old in tuned.glob("*-lab-*"):
                 if old.name not in (version, engine.version):
@@ -300,14 +301,16 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
 
     @app.post("/api/cases/{case_id}/analyse")
     def start(case_id: int, d: dict):
-        who, c, diameter = person(d.get("person")), store.case(case_id), store.settings()["diameter"]
+        who, c = person(d.get("person")), store.case(case_id)
         need(c["fields"], "Сначала загрузите снимки")
-        if c["specimen"] != SPECIMENS[0]:
+        if c["specimen"] not in readers:
             store.set_status(case_id, "на просмотре", who, only_from=("новый",))
             return {}
-        need(diameter, "Сначала укажите в настройках размер нормального ядра")
-        store.set_status(case_id, "анализ", who, only_from=("новый",), model=engine.version, diameter=diameter)
-        worker.submit(analyse, case_id, who, diameter)
+        reader, size = readers[c["specimen"]]
+        diameter = store.settings()[size]
+        need(diameter, f"Сначала укажите в настройках размер нормального ядра: {c['specimen']}")
+        store.set_status(case_id, "анализ", who, only_from=("новый",), model=reader.version, diameter=diameter)
+        worker.submit(analyse, case_id, who, diameter, reader)
         return {}
 
     @app.get("/api/cases/{case_id}")
@@ -348,7 +351,7 @@ def create_app(data: Path, engine, hosts: list[str]) -> FastAPI:
         c = store.case(case_id)
         k = next((k for k in c["cells"] if k["id"] == cell_id), None)
         need(k, "Клетка не найдена")
-        diameter = c["diameter"] or store.settings()["diameter"] or 48
+        diameter = c["diameter"] or store.settings()["diameter" if c["specimen"] == SPECIMENS[0] else "diameter_lbc"] or 48
         return png(crop_square(pixels(k["field_id"]), k["x"], k["y"], round(CROP_PX * diameter / TARGET_NUC_PX))[0], 288)
 
     @app.get("/report/{case_id}")
@@ -407,7 +410,8 @@ def main() -> None:
     if not Path(a.models, "demo.json").exists():
         raise SystemExit(f"Нет моделей в папке {a.models}. Скопируйте туда CytoShift/demo/models с Google Drive.")
     print("Загружаю модели…", flush=True)
-    app = create_app(Path(a.data), Engine(a.models), ["*"] if a.any_host else ["localhost", "127.0.0.1"])
+    lbc = Engine(a.models, "lbc") if Path(a.models, "lbc.json").exists() else None
+    app = create_app(Path(a.data), Engine(a.models), ["*"] if a.any_host else ["localhost", "127.0.0.1"], lbc)
     print(f"Откройте в браузере: http://localhost:{a.port}", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
 

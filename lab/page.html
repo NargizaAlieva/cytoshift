@@ -135,12 +135,12 @@ const fresh = () => `<section><div class="start"><div><h1>Новый случа�
   <form id="fresh"><label><span>Номер случая, без имени пациентки</span><input name="number" required maxlength="30"></label>
   <label><span>Материал</span><select name="specimen">${S.specimens.map(s => `<option>${s}`).join('')}</select></label>
   <label><input type="checkbox" name="risk">Повышенный риск: повторная проверка обязательна</label><button class="main">Создать</button></form>
-  <p class="dim">На жидкостной цитологии модель проверку не прошла, поэтому такие случаи просматривают без подсказок ИИ.</p></div>
+  <p class="dim">${S.lbc ? 'Жидкостную цитологию оценивает отдельная модель. Она обучена на снимках одной лаборатории в Уругвае, проценты для неё не показываются.' : 'Модели для жидкостной цитологии в папке моделей нет, такие случаи просматривают без подсказок ИИ.'}</p></div>
   <div class="glass" aria-hidden="true"><div><span id="onglass">№ случая</span><small id="onglass2">${S.specimens[0]}</small></div>${smear}</div></div></section>`;
 
 const uploads = () => `<h2>Снимки</h2>${C.fields.map(f => `<div class="file"><span>${esc(f.name)} <small class="dim">${f.width}×${f.height}, ${esc(f.format)}</small></span><button data-remove="${f.id}" aria-label="Убрать ${esc(f.name)}">Убрать</button></div>`).join('')}
   <label><span>Снимки с микроскопа, лучше PNG или TIFF. Можно перетащить сюда</span><input type="file" id="files" multiple accept="image/*"></label>
-  <button class="main" data-do="analyse" ${C.fields.length ? '' : 'disabled'}>${C.specimen === S.specimens[0] ? 'Найти подозрительные клетки' : 'Перейти к просмотру'}</button>`;
+  <button class="main" data-do="analyse" ${C.fields.length ? '' : 'disabled'}>${S.ai.includes(C.specimen) ? 'Найти подозрительные клетки' : 'Перейти к просмотру'}</button>`;
 
 function gallery(open) {
   const left = C.cells.filter(c => !c.mark).length;
@@ -149,8 +149,9 @@ function gallery(open) {
     return g.length ? `<h2>${t} <span class="dim">${g.length}</span></h2><div class="grid">${g.map(c =>
       `<button class="tile ${c.mark ? 'm' + S.marks.indexOf(c.mark) : ''} ${sel === c.id ? 'sel' : ''}" data-cell="${c.id}" aria-label="Клетка ${c.id}, ${c.mark || 'без отметки'}${c.percent ? `, ${c.percent}%` : ''}"><img src="/cell/${C.id}/${c.id}" alt="">${c.percent ? `<em>${c.percent}%</em>` : ''}<i>${c.mark || '—'}</i></button>`).join('')}</div>` : ''
   }).join('');
-  const about = { 'показ': `<p class="note">Режим показа. Процент — оценка модели, что клетка изменена. ${C.model?.includes('-lab-') ? 'Он настроен на проверочных случаях этой лаборатории.' : 'Он настроен на снимках CRIC из Бразилии, для других лабораторий он может быть неверным.'} Это не вероятность болезни.</p>`,
-    'местные': '<p class="dim">Процент появляется после вашей отметки: как часто в этой лаборатории похожие по оценке клетки отмечали как изменения или сомнительные.</p>' }[C.percents] || '';
+  const liquid = C.model && C.specimen !== S.specimens[0] ? '<p class="note">Жидкостная цитология. Модель обучена на снимках одной лаборатории в Уругвае. Она только ставит подозрительные клетки вперёд: то, что клетка попала в галерею, ещё не значит, что она изменена.</p>' : '';
+  const about = liquid + ({ 'показ': `<p class="note">Режим показа. Процент — оценка модели, что клетка изменена. ${C.model?.includes('-lab-') ? 'Он настроен на проверочных случаях этой лаборатории.' : 'Он настроен на снимках CRIC из Бразилии, для других лабораторий он может быть неверным.'} Это не вероятность болезни.</p>`,
+    'местные': '<p class="dim">Процент появляется после вашей отметки: как часто в этой лаборатории похожие по оценке клетки отмечали как изменения или сомнительные.</p>' }[C.percents] || '');
   if (!tiles) return '<p>ИИ здесь не применялся. Просмотрите снимки и добавьте важные клетки.</p>';
   const bar = `<div class="prog" aria-hidden="true">${C.cells.map(c => c.mark ? `<i class="m${S.marks.indexOf(c.mark)}"></i>` : '<i></i>').join('')}</div><div class="dim">Отмечено ${C.cells.length - left} из ${C.cells.length}</div>`;
   return about + bar + tiles + (open ? `<div class="bar marks">${S.marks.map((m, i) => `<button class="m${i}" data-mark="${m}" ${sel ? '' : 'disabled'}>${m}<kbd>${i + 1}</kbd></button>`).join('')}</div>
@@ -170,7 +171,7 @@ const signForm = () => `<form id="sign"><h2>Заключение</h2><label><spa
 function steps() {
   const now = { 'новый': 'Снимки', 'анализ': 'Анализ', 'на просмотре': 'Просмотр', 'готов': 'Готово' }[C.status] || 'Вторая подпись';
   const second = now === 'Вторая подпись' || C.signs.filter(s => s.active).length > 1;
-  const all = ['Снимки', C.specimen === S.specimens[0] && 'Анализ', 'Просмотр', second && 'Вторая подпись', 'Готово'].filter(Boolean), at = all.indexOf(now);
+  const all = ['Снимки', (S.ai.includes(C.specimen) || C.model) && 'Анализ', 'Просмотр', second && 'Вторая подпись', 'Готово'].filter(Boolean), at = all.indexOf(now);
   return `<ol class="steps">${all.map((t, i) => `<li class="${i < at || now === 'Готово' ? 'past' : i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${t}</li>`).join('')}</ol>`;
 }
 function one() {
@@ -202,7 +203,8 @@ function tuning() {
   if (g.error) h += `<p class="note">${esc(g.error)}</p>`;
   h += `<table>${row('Готовые случаи', 'cases')}${row('Клетки с отметкой «норма» или «изменения»', 'cells')}${row('Изменения', 'changed')}${row('Норма', 'normal')}</table>`;
   if (r) h += `<p>Последняя подстройка: ${when(r.time)}, обучение на ${r.train} клетках, проверка на ${r.test} клетках из ${r.test_cases} других случаев.</p>
-    <table><tr><td>AUC прежней модели (${r.compared.includes('-lab-') ? 'подстроенной раньше' : 'исходной'})<td>${comma(r.before, 3)}</tr><tr><td>AUC новой модели<td>${comma(r.after, 3)}</tr><tr><td>Разница, 95% интервал<td>от ${comma(r.low, 3)} до ${comma(r.high, 3)}</tr></table>
+    <table><tr><td>AUC прежней модели (${r.compared.includes('-lab-') ? 'подстроенной раньше' : 'исходной'})<td>${comma(r.before, 3)}</tr><tr><td>AUC новой модели<td>${comma(r.after, 3)}</tr><tr><td>Изменённых клеток в проверке<td>${r.test_changed ?? '—'}</tr><tr><td>Разница, 95% интервал<td>от ${comma(r.low, 3)} до ${comma(r.high, 3)}</tr></table>
+    <p class="note">Эта оценка сделана по небольшому числу случаев и обычно завышена. В опыте на снимках из Греции после первой подстройки программа показывала AUC 0,98–1,00, а на новых снимках было 0,91–0,96. Проверяйте модель на новых случаях.</p>
     ${used ? '' : r.ok ? '<p>Новая модель лучше отделяет изменённые клетки от нормальных.</p>' : '<p class="note">Заметного улучшения нет, новую модель включить нельзя. Если данных мало, соберите больше случаев.</p>'}`;
   return h + `<div class="bar">${r?.ok && !used ? '<button class="main" data-do="useTuned">Включить новую модель</button>' : ''}<button data-do="tune" ${g.ready ? '' : 'disabled'}>${r ? 'Подстроить заново' : 'Подстроить модель'}</button>${S.tuned ? '<button data-do="useBase">Вернуть исходную</button>' : ''}</div>
     <p class="dim">Без видеокарты это занимает около получаса. После смены модели проценты нужно откалибровать заново.</p>`;
@@ -225,18 +227,19 @@ function quality() {
   <div class="stat"><b>${q.added}</b><div>Изменённые клетки, которые люди добавили сами</div></div>
   <div class="two"><div><h2>Готовые случаи</h2><table>${rows(q.done, 'category')}</table></div><div><h2>Случаев за сегодня</h2><table>${rows(q.today, 'person')}</table></div></div>
   ${tuning()}${calibration()}<h2>Выгрузка отметок</h2><p>Все отметки в одной таблице. Сама модель на отметках не учится, пока вы не запустите подстройку.</p>
-  <a class="btn" href="/export.csv">Скачать CSV</a><p class="dim">Модель: ${esc(S.model)}</p></section>`;
+  <a class="btn" href="/export.csv">Скачать CSV</a><p class="dim">Модель: ${esc(S.model)}${S.lbc ? `, жидкостная цитология: ${esc(S.lbc)}` : ''}</p></section>`;
 }
 
 const settings = () => `<section><h1>Настройки лаборатории</h1><form id="settings"><label><span>Лаборатория</span><input name="lab" maxlength="120" value="${esc(draft.lab ?? S.settings.lab)}"></label>
-  <label><span>Диаметр ядра нормальной клетки на ваших снимках, пикселей</span><input name="diameter" type="number" min="8" max="400" step="0.1" value="${esc(draft.diameter ?? S.settings.diameter)}"></label>
+  <label><span>Диаметр ядра нормальной клетки на ваших снимках, пикселей${S.lbc ? ': обычный мазок' : ''}</span><input name="diameter" type="number" min="8" max="400" step="0.1" value="${esc(draft.diameter ?? S.settings.diameter)}"></label>
+  <label ${S.lbc ? '' : 'hidden'}><span>То же для жидкостной цитологии: размер обычно другой, измерьте отдельно</span><input name="diameter_lbc" type="number" min="8" max="400" step="0.1" value="${esc(draft.diameter_lbc ?? S.settings.diameter_lbc)}"></label>
   <label><span>Повторно проверять случайные NILM, % (не меньше 10)</span><input name="rescreen" type="number" min="10" max="100" required value="${esc(draft.rescreen ?? S.settings.rescreen)}"></label><label><input type="checkbox" name="demo" ${draft.demo ?? S.settings.demo ? 'checked' : ''}>Режим показа: проценты видны сразу, без местной калибровки</label><button class="main">Сохранить</button></form>
   <h2>Резервная копия</h2><p>База с заключениями копируется каждый день, хранятся 14 последних копий${S.copy ? `, последняя ${esc(S.copy)}` : ''}. Они лежат на этом же компьютере, поэтому раз в неделю сохраняйте полную копию со снимками на другой диск.</p>
   <a class="btn" href="/backup.zip">Скачать полную копию</a>
   <p class="dim">${S.known ? `Новые снимки сравниваются по цвету и контрасту с образцом: ${esc(S.known)}. Часть чужих снимков проверка пропускает, поэтому отсутствие предупреждения ничего не гарантирует.` : 'Проверка незнакомых снимков выключена: в папке моделей нет файла known.json.'}</p>
   <h2>Измерить размер ядра</h2><p>Загрузите снимок нормального мазка с вашего микроскопа и нажмите на 10 или больше нормальных ядер. После смены камеры или объектива измерьте заново.</p>
   <input type="file" id="scale" accept="image/*" aria-label="Снимок для измерения">
-  <div class="bar"><span id="found"></span><button data-do="use" disabled>Использовать медиану</button></div><div class="view" id="sview" hidden><img id="sphoto" style="display:block" alt="Снимок для измерения"></div></section>`;
+  <div class="bar"><span id="found"></span><button data-do="use" data-use disabled>${S.lbc ? 'Для обычных мазков' : 'Использовать медиану'}</button>${S.lbc ? '<button data-do="useLbc" data-use disabled>Для жидкостной цитологии</button>' : ''}</div><div class="view" id="sview" hidden><img id="sphoto" style="display:block" alt="Снимок для измерения"></div></section>`;
 
 function draw() {
   if (!$('#role').options.length) $('#role').innerHTML = S.roles.map(r => `<option>${r}`).join('');
@@ -273,6 +276,7 @@ const actions = {
   zoom() { full = !full; draw() },
   add() { adding = !adding; draw() },
   use() { $('#settings').diameter.value = median(points).toFixed(1); say('Теперь нажмите «Сохранить»') },
+  useLbc() { $('#settings').diameter_lbc.value = median(points).toFixed(1); say('Теперь нажмите «Сохранить»') },
   async analyse() { await api(`/api/cases/${C.id}/analyse`, {}); load(C.id) },
   async tune() { if (confirm('Запустить подстройку? Без видеокарты это около получаса. Программу нельзя закрывать.')) { await api('/api/tune', {}); load() } },
   async stopTune() { await api('/api/tune/stop', {}); say('Останавливаю…'); setTimeout(load, 4000) },
@@ -295,7 +299,7 @@ document.addEventListener('click', async e => {
   if (t.id === 'sphoto') {
     const r = t.getBoundingClientRect(), { diameter } = await get('/api/scale/measure', { x: e.clientX - r.left, y: e.clientY - r.top });
     if (!diameter) return say('Здесь ядро не измерилось, нажмите на другое', 1);
-    points.push(diameter); $('[data-do=use]').disabled = points.length < 10;
+    points.push(diameter); document.querySelectorAll('[data-use]').forEach(b => b.disabled = points.length < 10);
     $('#found').textContent = `Последнее: ${diameter} px. Измерено ядер: ${points.length}, медиана ${median(points).toFixed(1)} px`; return;
   }
   if (!d) return;
@@ -314,7 +318,7 @@ document.addEventListener('input', e => {
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, d = Object.fromEntries(new FormData(f));
   if (f.id === 'fresh') load((await get('/api/cases', { ...d, risk: f.risk.checked })).id);
-  if (f.id === 'settings') { await api('/api/settings', { ...d, diameter: d.diameter ? +d.diameter : null, rescreen: +d.rescreen, demo: f.demo.checked }); points = []; say('Сохранено'); load() }
+  if (f.id === 'settings') { await api('/api/settings', { ...d, diameter: d.diameter ? +d.diameter : null, diameter_lbc: d.diameter_lbc ? +d.diameter_lbc : null, rescreen: +d.rescreen, demo: f.demo.checked }); points = []; say('Сохранено'); load() }
   if (f.id === 'sign') {
     const { status } = await get(`/api/cases/${C.id}/sign`, { ...d, glass: f.glass.checked });
     draft = {}; say(status === 'готов' ? 'Заключение готово' : 'Подписано. Дальше: ' + status); load(C.id);
@@ -326,7 +330,7 @@ document.addEventListener('change', async e => {
     try { for (const f of [...t.files]) { say('Загружаю ' + f.name); await api(`/api/cases/${C.id}/fields?name=${encodeURIComponent(f.name)}&who=${encodeURIComponent($('#person').value)}`, f) } } finally { load(C.id) }
   }
   if (t.id === 'scale' && t.files[0]) {
-    const r = await api('/api/scale/photo', t.files[0]); points = []; $('#found').textContent = ''; $('[data-do=use]').disabled = true;
+    const r = await api('/api/scale/photo', t.files[0]); points = []; $('#found').textContent = ''; document.querySelectorAll('[data-use]').forEach(b => b.disabled = true);
     $('#sphoto').src = URL.createObjectURL(await r.blob()); $('#sview').hidden = false;
   }
   if (t.id === 'person' || t.id === 'role') sessionStorage[t.id] = t.value;

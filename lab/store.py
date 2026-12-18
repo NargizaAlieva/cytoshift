@@ -12,8 +12,9 @@ UNSAT = "Неудовлетворительный материал"
 CATEGORIES = ["NILM", "ASC-US", "LSIL", "ASC-H", "HSIL", "SCC", "AGC", UNSAT]
 MARKS = ["норма", "изменения", "сомнительно", "не клетка"]
 ROLES = ["цитолог", "врач"]
+SPECIMENS = ["обычный мазок", "жидкостная цитология"]
 OPEN = ("на просмотре", "у врача", "повторная проверка")
-DEFAULTS = dict(lab="", diameter=None, rescreen=10, demo=False, calibration=None, tuning=None, split=None, model=None)
+DEFAULTS = dict(lab="", diameter=None, diameter_lbc=None, rescreen=10, demo=False, calibration=None, tuning=None, split=None, model=None)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
@@ -97,7 +98,7 @@ class Store:
 
     def tune_marks(self, diameter: float | None) -> list[dict]:
         rows = self.rows("SELECT k.case_id, k.field_id, k.x, k.y AS top, k.mark, c.diameter FROM cells k JOIN cases c ON c.id = k.case_id "
-                         "WHERE c.status = 'готов' AND c.model IS NOT NULL AND k.mark IN ('норма', 'изменения') ORDER BY k.field_id, k.id")
+                         "WHERE c.status = 'готов' AND c.model IS NOT NULL AND k.mark IN ('норма', 'изменения') AND c.specimen = ? ORDER BY k.field_id, k.id", (SPECIMENS[0],))
         return [dict(case_id=r["case_id"], field_id=r["field_id"], xy=(r["x"], r["top"]), diameter=r["diameter"], y=int(r["mark"] == "изменения"))
                 for r in rows if same_scale(r["diameter"], diameter)]
 

@@ -65,15 +65,16 @@ def check_quality(scaled: np.ndarray, fmt: str, nuclei: np.ndarray) -> list[str]
 
 
 class Engine:
-    def __init__(self, folder: str | Path):
+    def __init__(self, folder: str | Path, name: str = RUN):
         self.folder = folder = Path(folder)
-        self.settings = json.loads((folder / "demo.json").read_text(encoding="utf-8"))[RUN]
+        own = folder / f"{name}.json"
+        self.settings = json.loads((folder / "demo.json").read_text(encoding="utf-8"))[RUN] if name == RUN else json.loads(own.read_text(encoding="utf-8"))
         digest = hashlib.sha256(json.dumps(self.settings, sort_keys=True).encode())
         for f in self.settings["files"]:
             digest.update((folder / f).read_bytes())
-        self.base = self.version = f"effb0-{RUN}-{digest.hexdigest()[:10]}"
+        self.base = self.version = f"effb0-{name}-{digest.hexdigest()[:10]}"
         known = folder / "known.json"
-        self.known = json.loads(known.read_text(encoding="utf-8")) if known.exists() else None
+        self.known = self.settings.get("known") if name != RUN else json.loads(known.read_text(encoding="utf-8")) if known.exists() else None
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.use(None)
 
