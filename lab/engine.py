@@ -102,7 +102,7 @@ class Engine:
         if rgb.shape[0] * rgb.shape[1] * scale ** 2 > MAX_PIXELS:
             raise ValueError("Проверьте размер нормального ядра в настройках: он слишком мал для этого снимка.")
         scaled = resize(rgb, scale)
-        found = find_nuclei(scaled)
+        found = find_nuclei(scaled, liquid=self.settings.get("finder") == "liquid")
         notes = check_quality(scaled, fmt, found)
         if not len(found):
             return [], notes, None

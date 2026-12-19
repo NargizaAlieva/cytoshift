@@ -17,6 +17,7 @@ CLASSES = {"NL": ("NILM", 0, ""), "LSIL": ("LSIL", 1, ""), "HSIL": ("HSIL", 1, "
 EST_WIN = 100
 EST_BIAS = 1.024
 NO_CELLS = -10.0
+LIQUID_LEVELS = (1.5, 1.2, 0.9, 0.6, 0.4)
 
 
 def index_lbc(root: str | Path) -> pd.DataFrame:
@@ -50,11 +51,12 @@ def lbc_scale(table: pd.DataFrame, points: pd.DataFrame) -> tuple[float, float]:
     return TARGET_NUC_PX / diameter, diameter
 
 
-def find_nuclei(rgb: np.ndarray, min_d: float = 14, max_d: float = 75, levels=(0.9, 0.6, 0.4)) -> np.ndarray:
+def find_nuclei(rgb: np.ndarray, min_d: float = 14, max_d: float = 75, levels=(0.9, 0.6, 0.4), liquid: bool = False) -> np.ndarray:
+    """liquid: ядро темнее и в красном, и в зелёном, а бирюзовая цитоплазма только в красном."""
     h, w = rgb.shape[:2]
     x = ndi.gaussian_filter(rgb.astype(float), (1, 1, 0))
     od = -np.log(np.clip(x, 1, None) / np.percentile(x, 90, axis=(0, 1)))
-    od = od[..., 0] + 0.3 * od[..., 1]
+    od = np.minimum(od[..., 0], od[..., 1]) if liquid else od[..., 0] + 0.3 * od[..., 1]
     base = ndi.percentile_filter(od[::4, ::4], 25, size=25)
     grid = np.meshgrid(np.arange(h) / 4, np.arange(w) / 4, indexing="ij")
     rise = od - ndi.map_coordinates(base, grid, order=1, mode="nearest")
@@ -62,7 +64,7 @@ def find_nuclei(rgb: np.ndarray, min_d: float = 14, max_d: float = 75, levels=(0
     if len(dark) < 50:
         return np.zeros((0, 3))
     top, found = filters.threshold_otsu(dark), np.zeros((0, 3))
-    for k in levels:
+    for k in LIQUID_LEVELS if liquid else levels:
         mask = ndi.binary_fill_holes(ndi.binary_opening(rise > max(0.12, k * top), morphology.disk(3)))
         dist = ndi.gaussian_filter(ndi.distance_transform_edt(mask), 2)
         peaks = feature.peak_local_max(dist, min_distance=6, threshold_abs=3, exclude_border=False)
