@@ -39,10 +39,16 @@ def brier(y, logit, w: np.ndarray) -> np.ndarray:
     return (w * (p - y) ** 2).sum(1) / w.sum(1)
 
 
-def calibration_line(y, logit, w: np.ndarray, iters: int = 25) -> tuple[np.ndarray, np.ndarray]:
+def calibration_line(y, logit, w: np.ndarray, iters: int = 50) -> tuple[np.ndarray, np.ndarray]:
     y, z = np.asarray(y).astype(float), np.asarray(logit, dtype=float)
     w = w.astype(np.float64)
+
+    def loglik(a, b):
+        s = a[:, None] + b[:, None] * z
+        return (w * (y * s - np.logaddexp(0, s))).sum(1)
+
     a, b = np.zeros(len(w)), np.ones(len(w))
+    ll = loglik(a, b)
     for _ in range(iters):
         p = sigmoid(a[:, None] + b[:, None] * z)
         r, v = w * (y - p), w * p * (1 - p) + 1e-12
@@ -50,7 +56,15 @@ def calibration_line(y, logit, w: np.ndarray, iters: int = 25) -> tuple[np.ndarr
         haa, hab, hbb = v.sum(1), (v * z).sum(1), (v * z * z).sum(1)
         det = haa * hbb - hab ** 2
         da, db = (hbb * ga - hab * gb) / det, (haa * gb - hab * ga) / det
-        a, b = a + np.clip(da, -2, 2), b + np.clip(db, -2, 2)
+        step = np.ones(len(w))
+        for _ in range(30):
+            na, nb = a + step * da, b + step * db
+            new = loglik(na, nb)
+            bad = ~(new >= ll - 1e-9)
+            if not bad.any(): break
+            step[bad] /= 2
+        ok = new >= ll - 1e-9
+        a, b, ll = np.where(ok, na, a), np.where(ok, nb, b), np.where(ok, new, ll)
     return a, b
 
 
