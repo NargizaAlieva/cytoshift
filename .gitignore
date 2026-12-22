@@ -20,6 +20,7 @@ Thumbs.db
 desktop.ini
 
 ~$*.docx
+~$*.pdf
 
 models/
 lab_data/

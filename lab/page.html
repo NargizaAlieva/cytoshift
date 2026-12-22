@@ -18,7 +18,7 @@ input[type=file]{border:2px dashed #9fb9b9;background:var(--glass);padding:22px 
 input[type=file]:hover{border-color:var(--teal)}
 ::file-selector-button{font:inherit;border:0;border-radius:5px;background:var(--act);color:#fff;padding:7px 14px;margin-right:14px;cursor:pointer}
 label{display:block;margin:14px 0}label>span{display:block;color:var(--dim);font-size:13.5px;margin-bottom:4px}
-h1{font:600 30px/1.15 var(--label);margin:0 0 6px;overflow-wrap:anywhere}h2{font:600 18px/1.3 var(--label);margin:24px 0 10px}.dim{color:var(--dim)}h2 .dim{font-weight:400}
+h1{font:600 30px/1.15 var(--label);margin:0 0 6px;overflow-wrap:anywhere}h2{font:600 18px/1.3 var(--label);margin:24px 0 10px}.dim{color:var(--dim)}h2 .dim,h3 .dim{font-weight:400}h3{font:600 15px/1.3 var(--label);margin:14px 0 8px}h2.shot{margin-top:30px;padding-top:14px;border-top:1px solid var(--line, #d9e3e1)}
 header{display:flex;gap:12px 34px;align-items:center;flex-wrap:wrap;padding:14px 26px;background:#fff}
 .logo{display:flex;gap:10px;align-items:center;font:600 22px/1 var(--label)}.logo svg{width:38px;height:34px}
 nav{display:flex;gap:4px 24px;flex:1;flex-wrap:wrap}
@@ -111,6 +111,8 @@ async function load(id) {
   if (id !== undefined) {
     if (C?.id !== id) { sel = field = null; adding = false; draft = {} }
     C = id ? await get('/api/cases/' + id) : null;
+    if (C) { const kind = ['ai', 'control', 'человек'], at = new Map(C.fields.map((f, i) => [f.id, i]));
+      C.cells.sort((a, b) => at.get(a.field_id) - at.get(b.field_id) || kind.indexOf(a.source) - kind.indexOf(b.source)) }
     if (!C?.fields.some(f => f.id === field)) field = C?.fields[0]?.id ?? null;
   }
   draw();
@@ -144,11 +146,15 @@ const uploads = () => `<h2>Снимки</h2>${C.fields.map(f => `<div class="fil
 
 function gallery(open) {
   const left = C.cells.filter(c => !c.mark).length;
-  const tiles = [['ai', 'Самые подозрительные'], ['control', 'Контроль: случайные из остальных'], ['человек', 'Добавлены вручную']].map(([k, t]) => {
-    const g = C.cells.filter(c => c.source === k);
-    return g.length ? `<h2>${t} <span class="dim">${g.length}</span></h2><div class="grid">${g.map(c =>
+  const many = C.fields.length > 1;
+  const tiles = C.fields.map((f, n) => { const own = C.cells.filter(c => c.field_id === f.id), shown = own.filter(c => c.source !== 'человек').length;
+    const head = many || f.nuclei != null ? `<h2 class="${many ? 'shot' : ''}">${many ? `Снимок ${n + 1}` : ''}${f.nuclei != null ? ` <span class="dim">${many ? '· ' : ''}найдено ядер: ${f.nuclei}, в галерее: ${shown}</span>` : ''}</h2>` : '';
+    const body = [['ai', 'Самые подозрительные'], ['control', 'Контроль: случайные из остальных'], ['человек', 'Добавлены вручную']].map(([k, t]) => {
+    const g = own.filter(c => c.source === k);
+    return g.length ? `<h3>${t} <span class="dim">${g.length}</span></h3><div class="grid">${g.map(c =>
       `<button class="tile ${c.mark ? 'm' + S.marks.indexOf(c.mark) : ''} ${sel === c.id ? 'sel' : ''}" data-cell="${c.id}" aria-label="Клетка ${c.id}, ${c.mark || 'без отметки'}${c.percent ? `, ${c.percent}%` : ''}"><img src="/cell/${C.id}/${c.id}" alt="">${c.percent ? `<em>${c.percent}%</em>` : ''}<i>${c.mark || '—'}</i></button>`).join('')}</div>` : ''
   }).join('');
+    return body ? head + body : '' }).join('');
   const liquid = C.model && C.specimen !== S.specimens[0] ? '<p class="note">Жидкостная цитология. Модель обучена на снимках одной лаборатории в Уругвае. Она только ставит подозрительные клетки вперёд: то, что клетка попала в галерею, ещё не значит, что она изменена.</p>' : '';
   const about = liquid + ({ 'показ': `<p class="note">Режим показа. Процент — оценка модели, что клетка изменена. ${C.model?.includes('-lab-') ? 'Он настроен на проверочных случаях этой лаборатории.' : 'Он настроен на снимках CRIC из Бразилии, для других лабораторий он может быть неверным.'} Это не вероятность болезни.</p>`,
     'местные': '<p class="dim">Процент появляется после вашей отметки: как часто в этой лаборатории похожие по оценке клетки отмечали как изменения или сомнительные.</p>' }[C.percents] || '');
@@ -161,7 +167,7 @@ function gallery(open) {
 const photo = open => `<div class="bar">${C.fields.map((f, i) => `<button data-field="${f.id}" class="${f.id === field ? 'main' : ''}">Снимок ${i + 1}</button>`).join('')}
   <button data-do="zoom">${full ? 'Весь снимок' : 'Крупно'}</button>${open ? `<button data-do="add" class="${adding ? 'main' : ''}">${adding ? 'Нажмите на клетку на снимке' : '+ Добавить клетку'}</button>` : ''}</div>
   <div class="view" id="view"><div class="frame ${full ? 'full' : ''} ${adding ? 'adding' : ''}" id="frame"><img src="/image/${field}" id="photo" width="${C.fields.find(f => f.id === field).width}" height="${C.fields.find(f => f.id === field).height}" alt="Снимок мазка"></div></div>
-  ${C.model ? `<p class="dim">Найдено объектов, похожих на ядра: ${C.fields.find(f => f.id === field).nuclei}. Это не число клеток в мазке.</p>` : ''}`;
+  ${C.model ? `<p class="dim">Найдено объектов, похожих на ядра: ${C.fields.find(f => f.id === field).nuclei}, в галерее: ${C.cells.filter(c => c.field_id === field && c.source !== 'человек').length}. Это не число клеток в мазке.</p>` : ''}`;
 
 const signForm = () => `<form id="sign"><h2>Заключение</h2><label><span>Категория по Bethesda</span><select name="category"><option value="">Выберите</option>${S.categories.map(c => `<option ${draft.category === c ? 'selected' : ''}>${c}`).join('')}</select></label>
   <label><input type="checkbox" name="glass" ${draft.glass ? 'checked' : ''}>Стекло просмотрено под микроскопом</label>

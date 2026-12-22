@@ -119,7 +119,12 @@ def cut_cells(rgb: np.ndarray, diameter: float, points: list[tuple[float, float]
 
 
 def choose_cells(cells: list[dict], seed: int) -> list[dict]:
-    cells = sorted(cells, key=lambda c: -c["p"])
-    top, rest = cells[:N_TOP], cells[N_TOP:]
-    pick = np.random.default_rng(seed).permutation(len(rest))[:N_CONTROL]
-    return [dict(c, source="ai") for c in top] + [dict(rest[i], source="control") for i in pick]
+    out, fields = [], {}
+    for c in cells:
+        fields.setdefault(c.get("field_id"), []).append(c)
+    for k, (fid, group) in enumerate(fields.items()):
+        group = sorted(group, key=lambda c: -c["p"])
+        top, rest = group[:N_TOP], group[N_TOP:]
+        pick = np.random.default_rng(seed if k == 0 else (seed, k)).permutation(len(rest))[:N_CONTROL]
+        out += [dict(c, source="ai") for c in top] + [dict(rest[i], source="control") for i in pick]
+    return out
