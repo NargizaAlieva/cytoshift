@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import numpy as np
@@ -18,9 +19,11 @@ BACKBONES = {
     "dinov2_small": ("timm", "vit_small_patch14_dinov2.lvd142m"),
     "dinov2_base": ("timm", "vit_base_patch14_dinov2.lvd142m"),
     "phikon": ("hf", "owkin/phikon"),
+    "unicas": ("unicas", "jianght/UniCAS"),
 }
 NAMES = {"effb0_imagenet": "EfficientNet-B0 ImageNet", "dinov2_small": "DINOv2 ViT-S", "dinov2_base": "DINOv2 ViT-B",
-         "phikon": "Phikon (гистология)"}
+         "phikon": "Phikon (гистология)",
+         "unicas": "UniCAS (цитология)"}
 
 
 def load_backbone(name: str, device: str):
@@ -29,9 +32,28 @@ def load_backbone(name: str, device: str):
         extra = dict(img_size=224) if "dinov2" in ref else {}
         model = timm.create_model(ref, pretrained=True, num_classes=0, **extra).to(device).eval()
         return model, model, (model.pretrained_cfg["mean"], model.pretrained_cfg["std"])
+    if kind == "unicas":
+        return _unicas(ref, device)
     from transformers import ViTModel
     model = ViTModel.from_pretrained(ref, add_pooling_layer=False).to(device).eval()
     return model, (lambda x: model(pixel_values=x).last_hidden_state[:, 0]), IMAGENET
+
+
+def unicas_architecture():
+    return timm.models.VisionTransformer(
+        patch_size=16, embed_dim=1024, depth=24, num_heads=16, init_values=1e-5, mlp_ratio=2.671875 * 2,
+        mlp_layer=functools.partial(timm.layers.mlp.GluMlp, gate_last=False), act_layer=torch.nn.SiLU,
+        no_embed_class=False, img_size=224, num_classes=0, in_chans=3)
+
+
+def _unicas(ref: str, device: str):
+    from huggingface_hub import hf_hub_download
+    model = unicas_architecture()
+    result = model.load_state_dict(torch.load(hf_hub_download(ref, "UniCAS.pth"), map_location="cpu"), strict=False)
+    assert not result.missing_keys, f"веса UniCAS не подошли: {result.missing_keys[:5]}"
+    print("UniCAS: лишних ключей в весах", len(result.unexpected_keys))
+    model = model.to(device).eval()
+    return model, model, IMAGENET
 
 
 @torch.no_grad()
